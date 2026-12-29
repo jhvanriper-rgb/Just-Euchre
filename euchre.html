@@ -105,13 +105,27 @@
   .skillrow select { font-family:inherit; font-size:14px; padding:4px 6px; border-radius:6px; width:120px;
     background:#1c4f36; color:#f2ede0; border:1px solid rgba(255,255,255,.35); }
 
+  .skillrow.help { color:var(--gold); font-weight:bold; }
+  .skillrow.help label { flex:1; cursor:pointer; }
+  .skillrow.help input { width:20px; height:20px; margin:0; accent-color:var(--gold); cursor:pointer; }
+
+  .helpbox { margin-top:10px; padding-top:9px; border-top:1px solid var(--line); font-size:13.5px; line-height:1.4; }
+  .helpbox .best { background:rgba(232,193,90,.14); border-left:3px solid var(--gold); border-radius:4px; padding:6px 9px; }
+  .helpbox .best b { color:#ffe9b3; }
+  .helpbox .opt { margin-top:6px; padding-left:9px; border-left:3px solid #6d8276; }
+  .helpbox .opt.fine { border-left-color:#7fc79d; }
+  .helpbox .opt b { color:#fff; }
+  .helpbox .opt .red { color:#ff9d94; }
+  .helpbox .tag { font-size:12px; color:#9fd6b7; } .helpbox .weak .tag { color:#c3cec7; }
+  .helpbox .note { margin-top:7px; color:#cfe6d6; font-size:13px; }
+
   .coachbox { margin:10px 0 4px; text-align:left; }
   .coachhead { font-size:13.5px; color:#ffe9b3; margin:0 0 6px; }
   .coachlist { margin:0; padding-left:18px; font-size:13px; line-height:1.5; }
   .coachlist li { margin-bottom:6px; }
   .coachreason { font-size:12px; margin-top:2px; }
 
-  #log { height:230px; overflow-y:auto; font-size:12.5px; line-height:1.5; }
+  #log { height:200px; overflow-y:auto; font-size:12.5px; line-height:1.5; }
   #log .ll { padding:1px 0; border-bottom:1px dotted rgba(255,255,255,.07); }
   #log .sys { color:#9fd6b7; } #log .bid { color:#f2ede0; } #log .play { color:#b9c8bf; }
   #log .alone { color:var(--gold); font-weight:bold; } #log .score { color:#ffd98a; }
@@ -133,6 +147,15 @@
   #tricks b { font-size:26px; line-height:1.15; color:#fff; }
   #tricks .t0 { color:#9fd6b7; } #tricks .t1 { color:#f0b9a0; }
   .narrow { display:none; }
+
+  /* Desktop: the side column never outgrows the table. The log takes what is left. */
+  @media (min-width: 981px) {
+    #table { height:600px; }
+    #side { height:600px; overflow-y:auto; }
+    #promptbox, #skills { flex:none; }
+    #logpanel { flex:1 1 0; min-height:62px; }
+    #log { height:100%; }
+  }
 
   /* Tablet and phone: the prompt and its buttons sit right under your cards. */
   @media (max-width: 980px) {
@@ -206,12 +229,13 @@
     <aside id="side">
       <div class="panel" id="promptbox"></div>
       <div class="panel" id="skills">
+        <div class="skillrow help"><label for="helpbox">Beginner help</label><input type="checkbox" id="helpbox"></div>
         <div class="skillrow all"><label for="skall">Skill, all players</label><select id="skall"></select></div>
         <div class="skillrow"><label for="sk1">West</label><select id="sk1"></select></div>
         <div class="skillrow"><label for="sk2">North (partner)</label><select id="sk2"></select></div>
         <div class="skillrow"><label for="sk3">East</label><select id="sk3"></select></div>
       </div>
-      <div class="panel"><div id="log"></div></div>
+      <div class="panel" id="logpanel"><div id="log"></div></div>
     </aside>
   </main>
 
@@ -308,7 +332,7 @@ function currentActor() {
    time — each bid, alone-decision, discard and card play gets its
    own render, and a finished trick stays on the table for a beat with the
    winner's slot highlighted. */
-const DELAYS = { bid: 350, play: 420, hold: 1500, end: 2200, resume: 300, boot: 600 };
+const DELAYS = { bid: 350, play: 420, hold: 1500, end: 2200, last: 600, resume: 300, boot: 600 };
 
 function schedule(ms) {
   if (stepTimer) clearTimeout(stepTimer);
@@ -321,6 +345,20 @@ function finishHand() {
   stepTimer = setTimeout(() => { stepTimer = null; holdEnd = false; render(); }, DELAYS.end);
 }
 
+/* With one card left there is nothing to decide, so play it for the player. */
+function onLastCard() {
+  const p = game.pendingHuman;
+  return !!p && p.type === 'play' && game.hands[0].length === 1;
+}
+function playLastCard() {
+  if (!onLastCard()) return;
+  if (stepTimer) clearTimeout(stepTimer);
+  stepTimer = setTimeout(() => {
+    stepTimer = null;
+    if (onLastCard()) ui.card(E.cardId(game.hands[0][0]));
+  }, DELAYS.last);
+}
+
 function advance() {
   if (!game) return;
   if (game.pendingHuman || isTerminal()) { render(); return; }
@@ -330,7 +368,7 @@ function advance() {
   if (!ended) holdTrick = null;  /* stepping on clears the previously held trick */
   render();
   if (isTerminal()) { if (holdEnd) finishHand(); return; }
-  if (game.pendingHuman) return;
+  if (game.pendingHuman) { playLastCard(); return; }
   const played = stepEvents.some(ev => ev.type === 'play');
   schedule(ended ? DELAYS.hold : (played ? DELAYS.play : DELAYS.bid));
 }
@@ -347,7 +385,7 @@ function humanAct(fn) {
   if (!ended) holdTrick = null;
   render();
   if (isTerminal()) { if (holdEnd) finishHand(); return; }
-  if (game.pendingHuman) return;
+  if (game.pendingHuman) { playLastCard(); return; }
   schedule(ended ? DELAYS.hold : DELAYS.resume);
 }
 
@@ -464,6 +502,17 @@ function renderHand() {
   }).join('');
 }
 
+/* Beginner help: the suggested choice, then every other legal card and why. */
+function helpHtml() {
+  const x = game.explain();
+  if (!x) return '';
+  const cards = list => list.map(c => `<span class="${E.isRedSuit(c.s) ? 'red' : ''}">${E.cardLabel(c)}</span>`).join(' ');
+  const opts = x.options.map(o => `<div class="opt ${o.verdict}"><b>${cards(o.cards)}</b>
+    <span class="tag">${o.verdict === 'fine' ? 'OK' : 'weaker'}</span> ${o.why}</div>`).join('');
+  return `<div class="helpbox"><div class="best"><b>${x.suggest}.</b> ${x.reason}${x.also ? ' ' + x.also : ''}</div>
+    ${x.note ? `<div class="note">${x.note}</div>` : ''}${opts}</div>`;
+}
+
 function renderPrompt() {
   const box = document.getElementById('promptbox');
   const ph = game.pendingHuman;
@@ -505,7 +554,8 @@ function renderPrompt() {
         break;
       case 'play': {
         const led = game.trickPlays.length ? E.effSuit(game.trickPlays[0].card, game.trump) : null;
-        if (!led) html = `<div class="pt">Your lead</div>Play any card.`;
+        if (onLastCard()) html = '<div class="wait">Playing your last card&hellip;</div>';
+        else if (!led) html = `<div class="pt">Your lead</div>Play any card.`;
         else {
           const nm = led === 'T' ? 'trump' : E.SUIT_NAME[led];
           html = `<div class="pt">Play a card</div>You must follow ${nm} if you have it. The cards you can play are bright.`;
@@ -513,6 +563,7 @@ function renderPrompt() {
         break;
       }
     }
+    if (helpOn && !onLastCard()) html += helpHtml();
   } else if (isTerminal() && holdEnd) {
     html = '<div class="wait">Last trick&hellip;</div>';
   } else if (game.phase === 'handOver') {
@@ -690,6 +741,9 @@ try {
   if (Array.isArray(saved) && saved.length === 4 && saved.every(v => E.LEVELS.some(l => l.id === v))) skill = saved;
 } catch (err) { /* storage unavailable: start at Medium */ }
 
+let helpOn = false;
+try { helpOn = localStorage.getItem('euchre-help') === '1'; } catch (err) { /* start with help off */ }
+
 function showSkill() {
   for (const s of [1, 2, 3]) document.getElementById('sk' + s).value = skill[s];
   const same = skill[1] === skill[2] && skill[2] === skill[3];
@@ -701,6 +755,13 @@ function applySkill() {
   showSkill();
 }
 function setupSkill() {
+  const box = document.getElementById('helpbox');
+  box.checked = helpOn;
+  box.onchange = () => {
+    helpOn = box.checked;
+    try { localStorage.setItem('euchre-help', helpOn ? '1' : '0'); } catch (err) { /* not saved */ }
+    renderPrompt();
+  };
   const opts = E.LEVELS.map(l => `<option value="${l.id}">${l.name}</option>`).join('');
   const all = document.getElementById('skall');
   all.innerHTML = '<option value="" disabled hidden>Mixed</option>' + opts;

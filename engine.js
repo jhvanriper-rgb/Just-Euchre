@@ -27,7 +27,7 @@
  * ========================================================================= */
 'use strict';
 
-const EUCHRE_VERSION = '1.1.0';
+const EUCHRE_VERSION = '1.2.0';
 
 const SUITS = ['S', 'H', 'D', 'C'];
 const SUIT_SYMBOL = { S: '♠', H: '♥', D: '♦', C: '♣' };
@@ -444,6 +444,80 @@ function decideFollow(seat, hand, trump, led, plays, pub) {
     return pick(c, reason, acc);
   }
   return pick(cheap[0], `Nothing you hold can beat the ${top}. Give up the ${cardName(cheap[0])} and keep your better cards.`);
+}
+
+/* ------------------------------ beginner help ------------------------------
+ * Talks through the player's choices: the suggested play, and why each other
+ * legal card is fine or weak. Uses only the player's own hand and cards already
+ * seen. Each result: { suggest, reason, also, note, options }, where options is
+ * a list of { cards, verdict: 'best' | 'fine' | 'weak', why }.
+ * ------------------------------------------------------------------------- */
+function suitWord(e, trump) { return e === 'T' ? SUIT_NAME[trump] : SUIT_NAME[e]; }
+
+function whyFollow(c, pickCard, ok, legal, best, led, trump, partnerWinning) {
+  const wins = winsNow(c, best, led, trump);
+  const isT = effSuit(c, trump) === 'T';
+  const top = cardLabel(best.card);
+  if (partnerWinning) {
+    if (wins) return isT && led !== 'T'
+      ? `Trumps your partner's ${top}. Your partner is already winning, so that wastes a trump.`
+      : `Takes the trick away from your partner, who is already winning with the ${top}.`;
+    if (ok) return 'Also a good card to give up. Your partner is winning either way.';
+    return isT ? 'Your partner is already winning, so save this trump.' : 'Your partner is already winning, so save this for a trick it could win.';
+  }
+  if (wins) {
+    if (ok) return `Also beats the ${top}, and is a reasonable choice.`;
+    return effRank(c, trump) > effRank(pickCard, trump)
+      ? `Also beats the ${top}, but spends a stronger card than you need.`
+      : `Beats the ${top} for now, but someone after you could play higher.`;
+  }
+  const off = effSuit(c, trump) !== led && !isT;
+  const cant = off ? `Can't win: it is neither ${suitWord(led, trump)} nor trump.` : `Can't beat the ${top}.`;
+  if (legal.some(x => winsNow(x, best, led, trump))) return `${cant} You have a card that can win this trick.`;
+  if (ok) return `${cant} It is also a fine card to give up.`;
+  return isT ? `${cant} Don't waste a trump on a lost trick.` : `${cant} It is worth more in a later trick.`;
+}
+
+function whyLead(c, ok, hand, trump, pub, unseen, seat) {
+  const making = pub.teamOf(seat) === pub.makers;
+  const boss = isBoss(c, trump, unseen);
+  const out = unseen.some(u => effSuit(u, trump) === 'T');
+  if (effSuit(c, trump) === 'T') {
+    if (!out) return 'No other trump is left, so it wins. You can save it for later.';
+    if (making) return boss ? 'The highest trump left. It wins and pulls trump from the others.'
+      : ok ? 'Also pulls trump from the opponents, though a higher trump can beat it.'
+        : 'Pulls trump, but a higher trump can beat it.';
+    return boss ? 'It would win, but the other side called trump. Save it to beat one of their good cards.'
+      : 'Leading trump helps the side that called it. Save it to trump in when you are out of a suit.';
+  }
+  const single = sideCards(hand, c.s, trump).length === 1;
+  if (boss) return out ? 'The highest card left in its suit. It wins unless someone trumps it.' : 'The highest card left in its suit, and no trump is left to beat it.';
+  if (ok) return single && trumpCards(hand, trump).length
+    ? `Also reasonable. It is your only ${SUIT_NAME[c.s].slice(0, -1).toLowerCase()}, so you could trump that suit later.`
+    : 'Also reasonable. A low card gives up little if it loses.';
+  if (c.r >= 12) return `Loses to a higher ${SUIT_NAME[c.s].slice(0, -1).toLowerCase()} if someone holds one. Better to wait for a trick it can win.`;
+  return 'Not likely to win, and you have a better lead.';
+}
+
+function whyDiscard(c, ok, hand, trump) {
+  if (isBower(c, trump)) return `${isRightBower(c, trump) ? 'The right bower' : 'The left bower, which counts as trump'}. Never bury it.`;
+  if (effSuit(c, trump) === 'T') return 'Trump wins tricks. Keep it.';
+  if (c.r === 14) return 'An ace often wins a trick. Keep it.';
+  const single = sideCards(hand, c.s, trump).length === 1;
+  if (ok) return single ? 'Also fine. It leaves you with none of that suit, so you can trump it.' : 'Also a low card you can spare.';
+  if (single) return 'Burying it would leave you void in that suit, but you have a better card to bury.';
+  return 'Burying it does not empty a suit, so it helps you less.';
+}
+
+/* Put cards that share a reason on one line, best first. */
+function groupOptions(list) {
+  const out = [];
+  for (const o of list) {
+    const same = out.find(x => x.verdict === o.verdict && x.why === o.why);
+    if (same) same.cards.push(o.card); else out.push({ cards: [o.card], verdict: o.verdict, why: o.why });
+  }
+  const order = { best: 0, fine: 1, weak: 2 };
+  return out.sort((a, b) => order[a.verdict] - order[b.verdict]);
 }
 
 /* ------------------------------ play levels ------------------------------
@@ -983,25 +1057,66 @@ class EuchreGame {
     }
   }
 
-  /* Current recommendation for the hint button. */
-  currentHint() {
-    if (this.pendingHuman) {
-      const seat = this.pendingHuman.seat != null ? this.pendingHuman.seat : this.curSeat;
-      switch (this.pendingHuman.type) {
-        case 'bid1': return decideBid1(seat, this.hands[seat], this.upCard, this.buildPublic(seat));
-        case 'bid2': return decideBid2(seat, this.hands[seat], this.upCard, this.buildPublic(seat));
-        case 'discard': return decideDiscard(seat, this.hands[seat], this.trump, this.buildPublic(seat));
-        case 'alone': return decideAlone(seat, this._makerHand(), this.trump, this.buildPublic(seat));
-        case 'play': {
-          const ledEffSuit = this.trickPlays.length ? effSuit(this.trickPlays[0].card, this.trump) : null;
-          const pub = this.buildPublic(seat);
-          return this.trickPlays.length
-            ? decideFollow(seat, this.hands[seat], this.trump, ledEffSuit, this.trickPlays, pub)
-            : decideLead(seat, this.hands[seat], this.trump, pub);
-        }
-      }
+  /* Beginner help for the decision the human faces now (null if none). */
+  explain() {
+    const p = this.pendingHuman;
+    if (!p) return null;
+    const seat = p.seat, hand = this.hands[seat], t = this.trump;
+    const pub = this.buildPublic(seat, 4);
+    const verdictOf = (c, rec) => (cardId(c) === cardId(rec.action) ? 'best' : rec.acceptable.includes(cardId(c)) ? 'fine' : 'weak');
+    let note = null;
+    const lb = t && hand.find(c => isLeftBower(c, t));
+    if (lb) note = `Your ${cardLabel(lb)} is the left bower. It counts as ${SUIT_NAME[t]}, not ${SUIT_NAME[lb.s]}.`;
+
+    if (p.type === 'bid1') {
+      const rec = decideBid1(seat, hand, this.upCard, pub);
+      const yes = this.dealer === seat ? 'Pick it up' : 'Order it up';
+      return { suggest: rec.action === 'order' ? yes : 'Pass', reason: rec.reason, note, options: [],
+        also: rec.acceptable.length > 1 ? `It is close, so ${rec.action === 'order' ? 'passing' : yes === 'Pick it up' ? 'picking it up' : 'ordering it up'} is reasonable too.` : null };
     }
-    return null;
+    if (p.type === 'bid2') {
+      const rec = decideBid2(seat, hand, this.upCard, pub);
+      const others = rec.acceptable.filter(a => a !== (rec.suit || 'pass')).map(a => (a === 'pass' ? 'passing' : `naming ${SUIT_NAME[a]}`));
+      return { suggest: rec.suit ? `Name ${SUIT_NAME[rec.suit]}` : 'Pass', reason: rec.reason, note, options: [],
+        also: others.length ? `It is close, so ${others.join(' or ')} is reasonable too.` : null };
+    }
+    if (p.type === 'alone') {
+      const rec = decideAlone(seat, this._makerHand(), t, pub);
+      return { suggest: rec.action === 'alone' ? 'Play alone' : 'Play with partner', reason: rec.reason, note, options: [],
+        also: rec.acceptable.length > 1 ? 'It is close, so the other choice is reasonable too.' : null };
+    }
+    if (p.type === 'discard') {
+      const rec = decideDiscard(seat, hand, t, pub);
+      return { suggest: `Discard the ${cardName(rec.action)}`, reason: rec.reason, also: null, note,
+        options: groupOptions(hand.filter(c => c !== rec.action).map(c => {
+          const verdict = verdictOf(c, rec);
+          return { card: c, verdict, why: whyDiscard(c, verdict === 'fine', hand, t) };
+        })) };
+    }
+    const plays = this.trickPlays;
+    if (!plays.length) {
+      const rec = decideLead(seat, hand, t, pub);
+      const unseen = unseenCards(hand, pub);
+      return { suggest: `Lead the ${cardName(rec.action)}`, reason: rec.reason, also: null, note,
+        options: groupOptions(hand.filter(c => c !== rec.action).map(c => {
+          const verdict = verdictOf(c, rec);
+          return { card: c, verdict, why: whyLead(c, verdict === 'fine', hand, t, pub, unseen, seat) };
+        })) };
+    }
+    const led = effSuit(plays[0].card, t);
+    const legal = legalCards(hand, led, t);
+    const rec = decideFollow(seat, hand, t, led, plays, pub);
+    const best = currentBest(plays, t);
+    const partner = this.teamOf(best.seat) === this.teamOf(seat);
+    if (legal.length < hand.length) {
+      const rule = `${suitWord(led, t)}${led === 'T' ? ' (trump)' : ''} was led and you have ${legal.length === 1 ? 'one' : 'some'}, so you must follow suit.`;
+      note = note ? `${rule} ${note}` : rule;
+    }
+    return { suggest: `Play the ${cardName(rec.action)}`, reason: rec.reason, also: null, note,
+      options: groupOptions(legal.filter(c => c !== rec.action).map(c => {
+        const verdict = verdictOf(c, rec);
+        return { card: c, verdict, why: whyFollow(c, rec.action, verdict === 'fine', legal, best, led, t, partner) };
+      })) };
   }
 }
 

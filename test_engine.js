@@ -202,6 +202,55 @@ console.log(`points per hand: Medium over Easy ${m21.toFixed(3)}, Hard over Medi
 check('Medium beats Easy', m21 > 0.2);
 check('Hard beats Medium', m32 > 0);
 
+/* ---------------- beginner help ---------------- */
+/* Follow the help's advice for many hands. It must cover every legal card, say
+ * nothing false about who can win, never look at hidden cards, and never be
+ * marked down by the coach. */
+function followHelp(nGames) {
+  let shown = 0, hints = 0;
+  const lines = new Set();
+  for (let n = 0; n < nGames; n++) {
+    const g = E.createGame({ humanSeat: 0, onEvent: e => { if (e.type === 'handOver') hints += e.data.hints.length; } });
+    let guard = 0;
+    while (g.phase !== 'gameOver' && guard++ < 5000) {
+      const p = g.pendingHuman;
+      if (!p) { if (g.phase === 'handOver' || g.phase === 'throwin') g.nextHand(); else g.runAI(); continue; }
+      const h = g.explain(); shown++;
+      const mine = g.hands[0], real = g.hands, text = JSON.stringify(h);
+      check('help has a suggestion and a reason', h.suggest && h.reason && !/undefined|null of|NaN/.test(h.suggest + h.reason + (h.note || '')), h);
+      // Swap the other players' cards: the advice must not change.
+      g.hands = real.map((x, i) => (i === 0 ? x : x.slice().reverse().map(() => ({ s: 'S', r: 9 }))));
+      check('help does not depend on hidden cards', JSON.stringify(g.explain()) === text);
+      g.hands = real;
+      h.options.forEach(o => lines.add(o.why.replace(/[\dJQKA]+[♠♥♦♣]/g, 'X')));
+      if (p.type === 'bid1') g.humanBid(h.suggest === 'Pass' ? 'pass' : 'order');
+      else if (p.type === 'bid2') g.humanName(h.suggest === 'Pass' ? null : E.SUITS.find(s => h.suggest.endsWith(E.SUIT_NAME[s])));
+      else if (p.type === 'alone') g.humanAlone(h.suggest === 'Play alone' ? 'alone' : 'pass');
+      else {
+        const pick = mine.find(c => h.suggest.endsWith(E.cardName(c)));
+        const led = p.type === 'play' && g.trickPlays.length ? E.effSuit(g.trickPlays[0].card, g.trump) : null;
+        const legal = p.type === 'play' ? E.legalCards(mine, led, g.trump) : mine;
+        const listed = h.options.flatMap(o => o.cards).map(id).concat(id(pick)).sort().join();
+        check('help covers each legal card once', listed === legal.map(id).sort().join(), [listed, h]);
+        if (led) {
+          const best = E.currentBest(g.trickPlays, g.trump), ls = suitOf(g.trickPlays[0].card, g.trump);
+          for (const o of h.options) for (const c of o.cards) {
+            const wins = power(c, ls, g.trump) > power(best.card, ls, g.trump);
+            if (/Can't/.test(o.why)) check('"can\'t win" is true', !wins, o);
+            if (/beats the|Beats the|Takes the trick|Trumps your/.test(o.why)) check('"beats" is true', wins, o);
+          }
+        }
+        if (p.type === 'play') g.humanPlay(id(pick)); else g.humanDiscard(id(pick));
+      }
+    }
+  }
+  check('the coach never faults the help', hints === 0, hints);
+  return { shown, lines };
+}
+const help = followHelp(400);
+console.log(`beginner help: ${help.shown} decisions explained, ${help.lines.size} different explanations`);
+if (process.argv.includes('--lines')) console.log([...help.lines].sort().join('\n'));
+
 /* ---------------- run ---------------- */
 console.log('computer players:', simulate(1500, false));
 console.log('random human:    ', simulate(500, true));

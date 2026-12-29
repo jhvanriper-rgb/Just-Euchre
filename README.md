@@ -60,6 +60,12 @@ Set one level for all three computer players or a different one for each.
 | Hard | Medium, plus it remembers the bowers and aces that have been played. |
 | Expert | Remembers every face card, ace and trump played, and thinks the hand through before each play. |
 
+## Beginner help
+
+Turn on **Beginner help** in the side panel. On each turn it suggests a play, then goes through your other choices and says why each one is fine or weaker. It covers bidding, going alone, discarding and every card you can play. It uses only your hand and cards already seen.
+
+## Fair play
+
 The computer players never see hidden cards. Cards are shuffled with the browser's secure random generator.
 
 The log does not list the cards played, so remembering them is up to you. After each hand, the coach points out plays you could improve.

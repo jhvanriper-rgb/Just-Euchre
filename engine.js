@@ -27,7 +27,7 @@
  * ========================================================================= */
 'use strict';
 
-const EUCHRE_VERSION = '1.3.0';
+const EUCHRE_VERSION = '1.4.0';
 
 const SUITS = ['S', 'H', 'D', 'C'];
 const SUIT_SYMBOL = { S: '♠', H: '♥', D: '♦', C: '♣' };
@@ -736,9 +736,16 @@ const XP = {
   tries: 4, makerMin: 5.5,       // redeal up to 4 times until the maker's hand looks worth calling
 };
 
-function thinkAhead(seat, hand, trump, led, plays, pub, base, deadline) {
+/* Average points each choice is worth over many imagined deals. With `ref` (the
+ * index of one choice) it also returns how sure each comparison with it is. */
+function tally(count) { return { n: 0, total: Array(count).fill(0), sq: Array(count).fill(0) }; }
+function addDeal(t, v, ref) {
+  t.n++;
+  v.forEach((x, j) => { t.total[j] += x; if (ref != null) t.sq[j] += (x - v[ref]) ** 2; });
+}
+
+function weighPlays(seat, hand, trump, led, plays, pub, deals, deadline, ref) {
   const legal = legalCards(hand, led, trump);
-  if (legal.length === 1) return base.action;
   const F = FAST[trump], pool = unseenCards(hand, pub);
   const others = pub.active.filter(s => s !== seat);
   const fixed = pub.upTaken && seat !== pub.dealer && others.includes(pub.dealer) && pub.handSizes[pub.dealer] > 0
@@ -754,11 +761,10 @@ function thinkAhead(seat, hand, trump, led, plays, pub, base, deadline) {
     x0.led = F[cardId(plays[0].card)]; x0.led = topBit(x0.led) >> 3;
     x0.best = topBit(F[cardId(b.card)]); x0.bestSeat = b.seat;
   }
-  const cards = legal.map(c => topBit(F[cardId(c)])), total = legal.map(() => 0);
+  const cards = legal.map(c => topBit(F[cardId(c)])), t = tally(legal.length);
   const sign = pub.teamOf(seat) === pub.makers ? 1 : -1;
-  let n = 0;
-  for (; n < XP.deals; n++) {
-    if (deadline && n >= 10 && Date.now() >= deadline) break; // out of time: use the deals so far
+  while (t.n < deals) {
+    if (deadline && t.n >= 10 && Date.now() >= deadline) break; // out of time: use the deals so far
     let bits = null;
     for (let k = 0; k < XP.tries; k++) {
       const d = guessDeal(pool, others, pub.handSizes, trump, pub.voids, fixed).h;
@@ -767,8 +773,14 @@ function thinkAhead(seat, hand, trump, led, plays, pub, base, deadline) {
       if (!hidden || fastValue(bits[pub.maker] | makerPlayed) >= XP.makerMin) break;
     }
     bits[seat] = mine;
-    for (let j = 0; j < cards.length; j++) total[j] += sign * fastFinish({ ...x0, hands: bits.slice() }, seat, cards[j]);
+    addDeal(t, cards.map(c => sign * fastFinish({ ...x0, hands: bits.slice() }, seat, c)), ref);
   }
+  return { choices: legal, ...t };
+}
+
+function thinkAhead(seat, hand, trump, led, plays, pub, base, deadline) {
+  if (legalCards(hand, led, trump).length === 1) return base.action;
+  const { choices: legal, total, n } = weighPlays(seat, hand, trump, led, plays, pub, XP.deals, deadline);
   // Prefer the standard play unless another card is clearly better.
   let pick = legal.findIndex(c => cardId(c) === cardId(base.action)), bar = total[pick] + n * XP.edge;
   total.forEach((v, j) => { if (v > bar) { bar = v; pick = j; } });
@@ -825,22 +837,20 @@ function standardBid(cards, seat, round, pub, force) {
   return { suit, alone };
 }
 
-/* Expert bidding: compare passing with every sensible call. */
-function thinkBid(seat, hand, round, pub, deadline) {
+/* Compare passing with every sensible call. `also` adds a suit that must be weighed. */
+function weighBids(seat, hand, round, pub, deals, deadline, also, refOf) {
   const std = standardBid(hand, seat, round, pub, round === 2 && pub.stick && seat === pub.dealer);
   const v = s => handValue(round === 1 && seat === pub.dealer ? handAfterPickup(hand, pub.upCard) : hand, s);
-  const suits = (round === 1 ? [pub.upCard.s] : SUITS.filter(s => s !== pub.upCard.s)).filter(s => v(s) >= 4 || (std && std.suit === s));
+  const suits = (round === 1 ? [pub.upCard.s] : SUITS.filter(s => s !== pub.upCard.s)).filter(s => v(s) >= 4 || (std && std.suit === s) || s === also);
   const mustCall = round === 2 && pub.stick && seat === pub.dealer;
-  if (!suits.length && !mustCall) return null;
   const opts = suits.flatMap(s => [{ suit: s, alone: false }, { suit: s, alone: true }]);
   if (!mustCall) opts.push(null);
-  const total = opts.map(() => 0), pool = unseenCards(hand, pub).filter(c => cardId(c) !== cardId(pub.upCard));
+  const t = tally(opts.length), ref = refOf ? opts.findIndex(refOf) : null, pool = unseenCards(hand, pub).filter(c => cardId(c) !== cardId(pub.upCard));
   const others = [0, 1, 2, 3].filter(s => s !== seat), sizes = [5, 5, 5, 5];
   const pos = (seat - pub.dealer + 3) % 4;                 // how many bid before me this round
   const order = [1, 2, 3, 4].map(i => (pub.dealer + i) % 4);
-  let n = 0;
-  for (; n < XP.bidDeals; n++) {
-    if (deadline && n >= 10 && Date.now() >= deadline) break;
+  while (opts.length > 1 && t.n < deals) {
+    if (deadline && t.n >= 10 && Date.now() >= deadline) break;
     let hands = null;
     for (let k = 0; k < XP.tries; k++) {                   // fit the passes already heard
       hands = guessDeal(pool, others, sizes, null, null, null).h;
@@ -849,7 +859,7 @@ function thinkBid(seat, hand, round, pub, deadline) {
         : order.filter(s => s !== seat).map(s => [s, 1]).concat(order.slice(0, pos).map(s => [s, 2]));
       if (!passed.some(([s, r]) => standardBid(hands[s], s, r, pub, false))) break;
     }
-    opts.forEach((o, j) => {
+    addDeal(t, opts.map(o => {
       let r = round, i = pos, who = seat, call = o;
       while (!call) {                                      // I pass: let the others bid
         i++;
@@ -857,13 +867,43 @@ function thinkBid(seat, hand, round, pub, deadline) {
         who = order[i];
         call = standardBid(hands[who], who, r, pub, r === 2 && i === 3 && pub.stick);
       }
-      if (call) total[j] += tryCall(hands, call.suit, who, call.alone, pub.dealer, pub.upCard, r) * ((who ^ seat) & 1 ? -1 : 1);
-    });
+      return call ? tryCall(hands, call.suit, who, call.alone, pub.dealer, pub.upCard, r) * ((who ^ seat) & 1 ? -1 : 1) : 0;
+    }), ref);
   }
+  return { choices: opts, std, ref, ...t };
+}
+
+/* Expert bidding: the best of those, or the standard bid when it is close. */
+function thinkBid(seat, hand, round, pub, deadline) {
+  const { choices: opts, std, total, n } = weighBids(seat, hand, round, pub, XP.bidDeals, deadline);
   let pick = std ? opts.findIndex(o => o && o.suit === std.suit && o.alone === std.alone) : opts.length - 1;
   let bar = total[pick] + n * XP.bidEdge;
   total.forEach((t, j) => { if (t > bar) { bar = t; pick = j; } });
   return opts[pick];
+}
+
+/* Compare every card the dealer could bury. `hand` is the six cards held. */
+function weighDiscards(seat, hand, trump, pub, deals, ref) {
+  const t = tally(hand.length), F = FAST[trump], six = toBits(hand, trump);
+  const pool = unseenCards(hand, pub), others = [0, 1, 2, 3].filter(s => s !== seat);
+  const out = pub.loner == null ? -1 : (pub.loner + 2) % 4, sign = pub.teamOf(seat) === pub.makers ? 1 : -1;
+  let lead = (pub.dealer + 1) % 4;
+  if (lead === out) lead = (lead + 1) % 4;
+  ALLBITS.now = ALLBITS[trump];
+  while (t.n < deals) {
+    let bits = null;
+    for (let k = 0; k < XP.tries; k++) {
+      bits = guessDeal(pool, others, [5, 5, 5, 5], trump, null, null).h.map(cs => toBits(cs, trump));
+      if (pub.maker === seat || fastValue(bits[pub.maker]) >= XP.makerMin) break;
+    }
+    addDeal(t, hand.map(c => {
+      const h = bits.slice(), b = F[cardId(c)];
+      h[seat] = six & ~b;
+      return sign * fastFinish({ hands: h, n: out < 0 ? 4 : 3, out, maker: pub.maker, loner: pub.loner != null, trickNo: 0, took: 0,
+        gone: b, led: -1, best: -1, bestSeat: -1, count: 0 }, lead, -1);
+    }), ref);
+  }
+  return { choices: hand, ...t };
 }
 
 /* What a computer player at `level` does with a decision. */
@@ -1418,7 +1458,7 @@ const Euchre = {
   SEAT_NAMES, SEAT_SHORT, teamName,
   isRedSuit, suitColor, isRightBower, isLeftBower, isBower,
   effSuit, effRank, trickWinner, legalCards, currentBest,
-  XP, thinkBid, standardBid, tryCall, fastFinish, LEVELS, EASY, remembers, thinkAhead, AI, handValue, handAfterPickup, loserCount, unseenCards, isBoss, winsNow, trumpCards,
+  XP, weighPlays, weighBids, weighDiscards, thinkBid, standardBid, tryCall, fastFinish, LEVELS, EASY, remembers, thinkAhead, AI, handValue, handAfterPickup, loserCount, unseenCards, isBoss, winsNow, trumpCards,
   bowerInfo, sortHand, leftBowerSuit,
   decideBid1, decideBid2, decideAlone, decideDiscard, decideLead, decideFollow,
 };

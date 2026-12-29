@@ -251,6 +251,52 @@ const help = followHelp(400);
 console.log(`beginner help: ${help.shown} decisions explained, ${help.lines.size} different explanations`);
 if (process.argv.includes('--lines')) console.log([...help.lines].sort().join('\n'));
 
+/* ---------------- tutor ---------------- */
+/* A player with one known bad habit: the tutor must name it, and must find
+ * nothing wrong with standard play. */
+{
+  const T = require('./tutor.js');
+  const student = (hands, habit) => {
+    const rec = T.blank();
+    let cur = [];
+    const g = E.createGame({ humanSeat: 0, onEvent: e => {
+      if (e.type === 'deal') cur = [];
+      if (e.type === 'handOver') { T.addHand(rec, cur); cur = []; }
+    } });
+    while (rec.total < hands) {
+      const p = g.pendingHuman;
+      if (!p) { if (g.phase === 'gameOver') g.newGame(); else if (g.phase === 'handOver' || g.phase === 'throwin') g.nextHand(); else g.runAI(); continue; }
+      const v = T.look(g), h = g.hands[0], pub = g.buildPublic(0, 4);
+      let c;
+      if (p.type === 'bid1') c = E.decideBid1(0, h, g.upCard, pub).action;
+      else if (p.type === 'bid2') c = E.decideBid2(0, h, g.upCard, pub).suit;
+      else if (p.type === 'alone') c = E.decideAlone(0, g._makerHand(), g.trump, pub).action;
+      else if (p.type === 'discard') c = id(E.decideDiscard(0, h, g.trump, pub).action);
+      else {
+        const led = g.trickPlays.length ? E.effSuit(g.trickPlays[0].card, g.trump) : null;
+        c = id((led ? E.decideFollow(0, h, g.trump, led, g.trickPlays, pub) : E.decideLead(0, h, g.trump, pub)).action);
+      }
+      const mine = habit && habit(p.type, g, h);
+      if (mine) c = mine;
+      if (!(p.type === 'play' && h.length === 1)) cur.push(T.judge(v, c, 250));
+      if (p.type === 'bid1') g.humanBid(c); else if (p.type === 'bid2') g.humanName(c); else if (p.type === 'alone') g.humanAlone(c);
+      else if (p.type === 'discard') g.humanDiscard(c); else g.humanPlay(c);
+    }
+    return T.report(rec);
+  };
+  check('tutor finds no habits in standard play', student(60).habits.length === 0);
+  const bold = student(60, (t, g, h) => (t === 'bid1' && E.trumpCards(h, g.upCard.s).length >= 2 ? 'order' : null));
+  check('tutor spots a player who calls on anything', bold.bidding.style === 'aggressive' && bold.habits.some(h => h.key === 'overcall'), bold.bidding);
+  const alone = student(80, t => (t === 'alone' ? 'alone' : null));
+  check('tutor spots a player who always goes alone', alone.habits.some(h => h.key === 'boldloner'), alone.loner);
+  const lead = student(80, (t, g, h) => {
+    const mine = E.trumpCards(h, g.trump);
+    return t === 'play' && !g.trickPlays.length && g.makers === 1 && mine.length ? id(mine[0]) : null;
+  });
+  check('tutor spots leading trump on defense', lead.habits.some(h => h.key === 'leadtrump'), lead.habits);
+  check('no report before 20 hands', !T.ready({ ...T.blank(), total: 19 }) && T.due({ ...T.blank(), total: 20 }));
+}
+
 /* ---------------- run ---------------- */
 console.log('computer players:', simulate(1500, false));
 console.log('random human:    ', simulate(500, true));

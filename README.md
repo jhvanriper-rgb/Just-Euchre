@@ -20,7 +20,7 @@ git clone https://github.com/jhvanriper-rgb/euchre.git
 
 Then open `euchre.html` in the `euchre` folder.
 
-Keep `euchre.html` and `engine.js` in the same folder. The game won't start without both.
+Keep `euchre.html`, `engine.js` and `tutor.js` in the same folder. The game won't start without `engine.js`, and the tutor needs `tutor.js`.
 
 ### Update
 
@@ -63,6 +63,16 @@ Set one level for all three computer players or a different one for each.
 ## Beginner help
 
 Turn on **Beginner help** in the side panel. On each turn it suggests a play, then goes through your other choices and says why each one is fine or weaker. It covers bidding, going alone, discarding and every card you can play. It uses only your hand and cards already seen.
+
+## Tutor
+
+The tutor watches how you play and gives you a report after 20 hands, then a new one every 15. It covers:
+
+- **Your style:** aggressive, cautious or balanced, compared with what Expert would call on the same cards
+- **Mistakes you repeat:** how often, what they cost, how to fix them, and your latest example
+- **What you do well,** and whether you're improving
+
+It judges your decisions, not your results, so bad cards don't count against you. The record stays in your browser, and you can erase it. Hands played with Beginner help on aren't counted.
 
 ## Fair play
 

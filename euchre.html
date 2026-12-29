@@ -119,6 +119,19 @@
   .helpbox .tag { font-size:12px; color:#9fd6b7; } .helpbox .weak .tag { color:#c3cec7; }
   .helpbox .note { margin-top:7px; color:#cfe6d6; font-size:13px; }
 
+  #tutorbtn { width:120px; padding:4px 6px; font-size:14px; }
+  #tutorbtn.new { background:linear-gradient(#f0d27a,#d9ae3f); color:#33270a; border-color:#8a6d1d; font-weight:bold; }
+  .modal.tutor { max-width:620px; text-align:left; }
+  .modal.tutor h2 { text-align:center; margin-bottom:2px; }
+  .modal.tutor h3 { color:var(--gold); font-size:16px; margin:16px 0 4px; }
+  .modal.tutor p { margin:4px 0; font-size:14.5px; line-height:1.45; }
+  .modal.tutor .sub { text-align:center; color:#9db3a5; font-size:13px; }
+  .habit { border-left:3px solid var(--gold); padding:2px 0 2px 11px; margin:10px 0; }
+  .habit b { color:#ffe9b3; font-size:15px; }
+  .habit .eg { color:#b9c8bf; font-size:13px; }
+  .good { border-left:3px solid #7fc79d; padding-left:11px; }
+  .tutornote { color:#ffe9b3; font-size:13.5px; margin-top:10px; }
+
   .coachbox { margin:10px 0 4px; text-align:left; }
   .coachhead { font-size:13.5px; color:#ffe9b3; margin:0 0 6px; }
   .coachlist { margin:0; padding-left:18px; font-size:13px; line-height:1.5; }
@@ -233,6 +246,7 @@
       <div class="panel" id="promptbox"></div>
       <div class="panel" id="skills">
         <div class="skillrow help"><label for="helpbox">Beginner help</label><input type="checkbox" id="helpbox"></div>
+        <div class="skillrow"><span id="tutorlabel">Tutor</span><button class="btn ghost" id="tutorbtn" onclick="ui.tutor()">Report</button></div>
         <div class="skillrow all"><label for="skall">Skill, all players</label><select id="skall"></select></div>
         <div class="skillrow"><label for="sk1">West</label><select id="sk1"></select></div>
         <div class="skillrow"><label for="sk2">North (partner)</label><select id="sk2"></select></div>
@@ -249,6 +263,7 @@
 <div id="overlay"></div>
 
 <script src="engine.js"></script>
+<script src="tutor.js"></script>
 <script>
 'use strict';
 const E = window.Euchre;
@@ -278,6 +293,7 @@ function onEvent(e) {
     case 'deal':
       log = []; handOverInfo = null; trumpBy = null;
       holdTrick = null; holdEnd = false; stepEvents = [];
+      tutorHand = []; tutorSaid = '';
       add(`Hand ${d.handNo}: ${V(d.dealer, 'deal', 'deals')}.`, 'sys');
       break;
     case 'bid':
@@ -306,7 +322,7 @@ function onEvent(e) {
       if (d.trickNo >= 5) holdEnd = true;
       add(`Trick ${d.trickNo}: ${V(d.winner, 'win', 'wins')} (${d.tricks[0]}–${d.tricks[1]}).`, 'sys');
       break;
-    case 'handOver': handOverInfo = d; add(d.summary, 'score'); break;
+    case 'handOver': handOverInfo = d; setTimeout(() => { tutorHandDone(); renderTutorRow(); if (!holdEnd) renderOverlay(); }, 60); add(d.summary, 'score'); break;
     case 'throwin': add('Everyone passed twice. The hand is thrown in.', 'sys'); break;
   }
 }
@@ -635,6 +651,11 @@ function coachFeedbackHtml(hints) {
   </div>`;
 }
 
+function tutorNoteHtml() {
+  if (!tutorSaid) return '';
+  return `<p class="tutornote">${tutorSaid}${tutorNew ? ' <button class="btn ghost" onclick="ui.tutor()">See it</button>' : ''}</p>`;
+}
+
 function renderLog() {
   const el = document.getElementById('log');
   el.innerHTML = log.map(l => `<div class="ll ${l.cls}">${l.text}</div>`).join('');
@@ -645,7 +666,9 @@ function renderOverlay() {
   const ov = document.getElementById('overlay');
   const target = game.target || E.TARGET_SCORE;
   let html = '';
-  if (askRestart) {
+  if (tutorOpen) {
+    html = tutorHtml();
+  } else if (askRestart) {
     html = `<div class="modal">
       <h2>Start a new game?</h2>
       <p>The current score will be erased.</p>
@@ -661,7 +684,7 @@ function renderOverlay() {
     html = `<div class="modal">
       <h2>${youWin ? 'You &amp; North win the game!' : 'West &amp; East win the game.'}</h2>
       <p class="scoreline">Final score: ${game.scores[0]} &ndash; ${game.scores[1]}</p>
-      ${handOverInfo ? `<p>${handOverInfo.summary}</p>${coachFeedbackHtml(handOverInfo.hints)}` : ''}
+      ${handOverInfo ? `<p>${handOverInfo.summary}</p>${coachFeedbackHtml(handOverInfo.hints)}${tutorNoteHtml()}` : ''}
       <div class="btns" style="justify-content:center">
         <button class="btn big" onclick="ui.newGame()">New game</button>
       </div>
@@ -672,7 +695,7 @@ function renderOverlay() {
       <h2>Hand ${game.handNo} complete</h2>
       <p>${h.summary}</p>
       <p class="scoreline">You &amp; North ${h.scores[0]} &ndash; ${h.scores[1]} West &amp; East</p>
-      ${coachFeedbackHtml(h.hints)}
+      ${coachFeedbackHtml(h.hints)}${tutorNoteHtml()}
       <div class="btns" style="justify-content:center">
         <button class="btn big" onclick="ui.next()">Next hand ▸</button>
       </div>
@@ -701,16 +724,124 @@ function render() {
   renderTricks();
   renderHand();
   renderPrompt();
+  renderTutorRow();
   renderLog();
   renderOverlay();
 }
 
 /* ------------------------------ player controls ------------------------------ */
 
+/* ------------------------------ tutor ------------------------------ */
+
+/* Watches your decisions and reports on them over time. The record stays in
+   this browser. Hands played with Beginner help on are not counted. */
+const Tutor = window.EuchreTutor || null;
+let tutor = Tutor ? Tutor.blank() : null;
+let tutorHand = null;      /* this hand's decisions so far, or null if not counted */
+let tutorQueue = [];
+let tutorOpen = false, tutorClear = false, tutorNew = false;
+let tutorSaid = '';        /* remark for the results box */
+try {
+  const old = JSON.parse(localStorage.getItem('euchre-tutor'));
+  if (Tutor && old && old.v === 1 && Array.isArray(old.hands) && old.last) { tutor = old; tutorNew = Tutor.due(tutor); }
+} catch (err) { /* no record yet */ }
+
+function saveTutor() {
+  try { localStorage.setItem('euchre-tutor', JSON.stringify(tutor)); } catch (err) { /* kept for this visit only */ }
+}
+/* Note the situation, let the choice happen, and judge it when the page is idle. */
+function watch(choice) {
+  if (!Tutor || !tutorHand) return;
+  if (helpOn) { tutorHand = null; return; }
+  const v = Tutor.look(game);
+  if (!v || (v.type === 'play' && v.hand.length === 1)) return;
+  const into = tutorHand;
+  tutorQueue.push(() => { into.push(Tutor.judge(v, choice)); });
+  setTimeout(runTutor, 30);
+}
+function runTutor(all) {
+  do { const job = tutorQueue.shift(); if (!job) break; try { job(); } catch (err) { console.error(err); } } while (all === true);
+}
+function tutorHandDone() {
+  if (!Tutor || !tutorHand) return;
+  runTutor(true);
+  const made = tutorHand.find(j => j.habit);
+  Tutor.addHand(tutor, tutorHand);
+  tutorHand = null;
+  tutorSaid = '';
+  if (Tutor.due(tutor) && !tutorNew) { tutorNew = true; tutorSaid = 'Your tutor has a new report for you.'; }
+  else if (made && Tutor.ready(tutor)) {
+    const h = Tutor.report(tutor).habits.find(x => x.key === made.habit);
+    if (h) tutorSaid = `Tutor: that habit again: ${h.title.toLowerCase()}. That makes ${h.times} times.`;
+  }
+  saveTutor();
+}
+function renderTutorRow() {
+  const b = document.getElementById('tutorbtn'), l = document.getElementById('tutorlabel');
+  if (!Tutor) { b.parentElement.style.display = 'none'; return; }
+  const ready = Tutor.ready(tutor);
+  l.textContent = helpOn ? 'Tutor (paused by help)' : 'Tutor';
+  b.textContent = ready ? (tutorNew ? 'New report' : 'Report') : `${tutor.total} of ${Tutor.FIRST_REPORT} hands`;
+  b.className = 'btn ghost' + (tutorNew ? ' new' : '');
+}
+function tutorHtml() {
+  const close = `<div class="btns" style="justify-content:center">
+    <button class="btn big" onclick="ui.tutorClose()">Close</button>
+    ${tutor.total ? '<button class="btn ghost" onclick="ui.tutorAsk()">Start over</button>' : ''}</div>`;
+  if (tutorClear) return `<div class="modal"><h2>Erase the tutor's record?</h2>
+    <p>It will forget the ${tutor.total} hands it has seen and start watching again.</p>
+    <div class="btns" style="justify-content:center"><button class="btn big" onclick="ui.tutorErase()">Erase</button>
+    <button class="btn big ghost" onclick="ui.tutorAsk()">Keep it</button></div></div>`;
+  if (!Tutor.ready(tutor)) {
+    const left = Tutor.FIRST_REPORT - tutor.total;
+    return `<div class="modal tutor"><h2>Your tutor</h2>
+      <p>The tutor is watching how you bid and play. Your first report comes after ${left} more hand${left === 1 ? '' : 's'}.</p>
+      <p>It looks at your decisions, not your results, so bad cards don't count against you. It covers your bidding style, the mistakes you repeat, and what you do well.</p>
+      <p>Hands played with Beginner help on aren't counted. The record stays in this browser.</p>${close}</div>`;
+  }
+  const r = Tutor.report(tutor), b = r.bidding, a = r.loner;
+  const ten = x => (x * 10).toFixed(1);
+  const times = n => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`);
+  const word = { aggressive: 'Aggressive', cautious: 'Cautious', balanced: 'Balanced' }[b.style];
+  const why = b.style === 'aggressive' ? `You call on hands Expert would pass (${times(b.extra)}).`
+    : b.style === 'cautious' ? `You passed hands Expert would call (${times(b.missed)}).` : b.extra + b.missed >= 4 && b.extra + b.missed > 0.3 * b.would ? 'You call about the right number of hands, but not always the right ones.'
+        : 'You call about as often as you should.';
+  const lone = { bold: 'You go alone too freely.', shy: 'You\'re shy about going alone.', balanced: 'Your lone hands are about right.', unknown: 'Not enough hands yet to judge your lone hands.' }[a.style];
+  const Y = Tutor.YARDSTICK;
+  const place = r.perHand <= Y.medium * 1.5 ? 'That is excellent.' : r.perHand < (Y.easy + Y.medium) / 2 ? 'That is solid play with room to improve.'
+    : r.perHand < Y.easy * 1.25 ? 'That is about like the Easy players.' : 'There are easy points to pick up here.';
+  const trend = r.trend === 'better' ? `<p>You're improving: from ${ten(r.before)} down to ${ten(r.after)} in your recent hands.</p>`
+    : r.trend === 'worse' ? `<p>You've slipped a little lately: from ${ten(r.before)} up to ${ten(r.after)}.</p>` : r.trend ? '<p>That has held steady lately.</p>' : '';
+  const habits = r.habits.slice(0, 3).map(h => `<div class="habit"><b>${h.title}</b>
+    <p>You did this ${times(h.times)} in ${h.chances} chances. It cost about ${h.cost.toFixed(1)} points.</p>
+    <p>${h.tip}</p>${h.example ? `<p class="eg">Latest: ${h.example}</p>` : ''}</div>`).join('');
+  return `<div class="modal tutor"><h2>Your tutor's report</h2>
+    <p class="sub">Based on your last ${r.hands} hands</p>
+    <h3>Your style: ${word} bidder</h3>
+    <p>${why} You called ${times(b.called)}. With the same cards, Expert would have called ${times(b.would)}. ${lone}</p>
+    <h3>Mistakes you repeat</h3>
+    ${habits || '<p>None so far. Nothing has come up often enough to call it a habit.</p>'}
+    ${r.strengths.length ? `<h3>What you do well</h3><div class="good">${r.strengths.slice(0, 3).map(s => `<p>${s.title}.</p>`).join('')}</div>` : ''}
+    <h3>Overall</h3>
+    <p>Your mistakes cost about ${ten(r.perHand)} points every 10 hands. ${place} The game's Easy player gives up about ${ten(Y.easy)}, and Medium about ${ten(Y.medium)}.</p>${trend}
+    ${r.hands < 50 ? '<p class="sub">This is an early look. It gets more reliable after about 50 hands.</p>' : ''}${close}</div>`;
+}
+
 const ui = {
+  tutor() {
+    if (!Tutor || holdEnd) return;
+    runTutor(true);
+    tutorOpen = true; tutorNew = false;
+    if (Tutor.ready(tutor)) { tutor.reported = tutor.total; saveTutor(); }
+    renderOverlay(); renderTutorRow();
+  },
+  tutorClose() { tutorOpen = false; tutorClear = false; renderOverlay(); },
+  tutorAsk() { tutorClear = !tutorClear; renderOverlay(); },
+  tutorErase() { tutor = Tutor.blank(); tutorNew = false; tutorClear = false; tutorSaid = ''; saveTutor(); renderOverlay(); renderTutorRow(); },
   act(action) {
     if (!game || !game.pendingHuman) return;
     const t = game.pendingHuman.type;
+    watch(action);
     humanAct(() => {
       if (t === 'bid1') game.humanBid(action);
       else if (t === 'alone') game.humanAlone(action);
@@ -718,11 +849,17 @@ const ui = {
   },
   name(suit) {
     if (!game || !game.pendingHuman || game.pendingHuman.type !== 'bid2') return;
+    watch(suit);
     humanAct(() => game.humanName(suit));
   },
   card(id) {
     if (!game || !game.pendingHuman) return;
     const t = game.pendingHuman.type;
+    if (t === 'play') {                /* ignore clicks on cards that can't be played */
+      const led = game.trickPlays.length ? E.effSuit(game.trickPlays[0].card, game.trump) : null;
+      if (!E.legalCards(game.hands[0], led, game.trump).some(c => E.cardId(c) === id)) return;
+    }
+    if (t === 'play' || t === 'discard') watch(id);
     humanAct(() => {
       if (t === 'discard') game.humanDiscard(id);
       else if (t === 'play') game.humanPlay(id);
@@ -775,7 +912,8 @@ function setupSkill() {
   box.onchange = () => {
     helpOn = box.checked;
     try { localStorage.setItem('euchre-help', helpOn ? '1' : '0'); } catch (err) { /* not saved */ }
-    renderPrompt();
+    if (helpOn) tutorHand = null;
+    renderPrompt(); renderTutorRow();
   };
   const opts = E.LEVELS.map(l => `<option value="${l.id}">${l.name}</option>`).join('');
   const all = document.getElementById('skall');

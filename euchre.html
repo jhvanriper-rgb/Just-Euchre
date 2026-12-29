@@ -35,7 +35,6 @@
     display:flex; flex-direction:column; gap:10px;
     box-shadow: inset 0 0 70px rgba(0,0,0,.45); }
 
-  #upwrap { position:absolute; top:12px; right:14px; text-align:center; z-index:2; }
   .uplabel { font-size:10px; letter-spacing:1.5px; color:#bcd6c5; margin-bottom:4px; text-transform:uppercase; }
 
   .seatrow { display:flex; justify-content:center; }
@@ -62,7 +61,9 @@
   .mid { grid-area:2/2; display:flex; flex-direction:column; align-items:center; justify-content:center;
     gap:4px; font-size:12px; color:#cfe6d6; text-align:center; }
   .mid .trickno { font-size:13px; color:#fff; }
-  .lonerbadge { color:var(--gold); font-weight:bold; }
+  .trumpsign { width:48px; height:48px; border-radius:50%; background:#fdfaf1; border:2px solid var(--gold);
+    display:flex; align-items:center; justify-content:center; font-size:32px; line-height:1; box-shadow:0 2px 6px rgba(0,0,0,.45); }
+  .trumpsign.red { color:#b3261e; } .trumpsign.black { color:#191919; }
   .slot.win { border:2px solid var(--gold); background:rgba(232,193,90,.12);
     box-shadow:0 0 14px rgba(232,193,90,.55); }
   .mid .winname { color:var(--gold); font-weight:bold; font-size:13px; }
@@ -82,7 +83,6 @@
   .card.playable { cursor:pointer; transition:transform .08s; }
   .card.playable:hover { transform:translateY(-8px); box-shadow:0 8px 14px rgba(0,0,0,.55); }
   .card.dim { opacity:.42; }
-  .card.bower { outline:2px solid var(--gold); }
   .seat.out, .youseat.out, #handrow.out { opacity:.4; }
   .upback { width:52px; height:74px; margin:0 auto; }
   .card.upcard { outline:2px solid #7fb4ff; }
@@ -161,11 +161,11 @@
     .sidewrap { flex:none; height:210px; gap:0; }
     .sidewrap .seat { width:62px; }
     #center { position:static; transform:none; grid-template-columns:repeat(3, 58px); grid-template-rows:repeat(3, 65px); }
-    .mid { font-size:11px; } .mid .trickno, .mid .winname { font-size:11.5px; }
+    .trumpsign { width:36px; height:36px; font-size:24px; }
+    .mid { font-size:11px; gap:2px; line-height:1.15; } .mid .trickno, .mid .winname { font-size:11.5px; }
     .card { width:49px; height:70px; } .card .big { font-size:24px; }
     .card.sm { width:44px; height:62px; } .card.sm .big { font-size:20px; }
     #handrow { gap:4px; min-height:72px; flex-wrap:nowrap; }
-    #upwrap { top:6px; right:8px; } #upwrap .uplabel { font-size:9px; letter-spacing:.5px; margin-bottom:2px; }
     #tricks { top:6px; left:8px; padding:4px 8px; font-size:12px; } #tricks b { font-size:20px; } #tricks .tr { gap:8px; }
     .panel { padding:9px 10px; }
     #promptbox { font-size:14px; line-height:1.35; }
@@ -193,7 +193,6 @@
   <main>
     <section id="table">
       <div id="tricks"></div>
-      <div id="upwrap"><div class="uplabel" id="uplabel">Turn-up</div><div id="upcard"></div></div>
       <div class="seatrow" id="seat-north"></div>
       <div class="sidewrap">
         <div id="seat-west"></div>
@@ -418,16 +417,18 @@ function renderCenter() {
     const win = held && held.winner === seat ? ' win' : '';
     html += `<div class="slot ${pos[seat]}${win}">${c ? cardHtml(c, true) : ''}</div>`;
   }
+  /* Middle of the table: the turn-up while bidding, then the trump suit. */
   let mid = '';
-  if (held) {
-    mid = `<span class="winname">${['You win', 'West wins', 'North wins', 'East wins'][held.winner]} trick ${held.trickNo}</span>`;
-  } else if (!isTerminal()) {
-    if (game.phase === 'play') {
-      mid = `<span class="trickno">Trick ${Math.min(game.trickNo + 1, 5)} of 5</span>`;
-      if (game.loner != null) mid += `<span class="lonerbadge">${E.SEAT_SHORT[game.loner]} alone</span>`;
-    } else if (game.loner != null) {
-      mid = `<span class="lonerbadge">${game.loner === 0 ? 'You play' : E.SEAT_SHORT[game.loner] + ' plays'} alone</span>`;
-    }
+  if (game.trump) {
+    const caption = held
+      ? `<span class="winname">${['You win', 'West wins', 'North wins', 'East wins'][held.winner]}</span>`
+      : game.phase === 'play' ? `<span class="trickno">Trick ${Math.min(game.trickNo + 1, 5)} of 5</span>` : '';
+    mid = `<div class="trumpsign ${E.isRedSuit(game.trump) ? 'red' : 'black'}" role="img"
+      aria-label="Trump: ${E.SUIT_NAME[game.trump]}" title="Trump: ${E.SUIT_NAME[game.trump]}">${E.SUIT_SYMBOL[game.trump]}</div>${caption}`;
+  } else if (game.upState === 'up') {
+    mid = cardHtml(game.upCard, true, 'upcard');
+  } else {
+    mid = '<div class="back upback" title="Turned down"></div>';
   }
   html += `<div class="mid">${mid}</div>`;
   document.getElementById('center').innerHTML = html;
@@ -441,18 +442,6 @@ function renderTricks() {
   el.innerHTML = `<div class="uplabel">Tricks</div>
     <div class="tr t0"><span><span class="wide">You &amp; North</span><span class="narrow">Us</span></span><b>${game.tricks[0]}</b></div>
     <div class="tr t1"><span><span class="wide">West &amp; East</span><span class="narrow">Them</span></span><b>${game.tricks[1]}</b></div>`;
-}
-
-function renderUp() {
-  /* Face up while it is in play, face down once turned down, gone once play starts. */
-  const st = game.upState;
-  const bidding = ['bid1', 'bid2', 'alone', 'discard'].includes(game.phase);
-  const show = bidding && st !== 'taken';
-  document.getElementById('upwrap').style.display = show ? '' : 'none';
-  if (!show) return;
-  document.getElementById('uplabel').textContent = st === 'up' ? 'Turn-up' : 'Turned down';
-  document.getElementById('upcard').innerHTML = st === 'up'
-    ? cardHtml(game.upCard, true, 'upcard') : '<div class="back upback"></div>';
 }
 
 function renderHand() {
@@ -469,7 +458,6 @@ function renderHand() {
   document.getElementById('handrow').innerHTML = hand.map(c => {
     const id = E.cardId(c);
     let cls = 'card ' + (E.isRedSuit(c.s) ? 'red' : 'black');
-    if (game.trump && E.isBower(c, game.trump)) cls += ' bower';
     if (myDiscard) cls += ' playable';
     else if (myPlay) cls += legal.has(id) ? ' playable' : ' dim';
     return `<div class="${cls}" onclick="ui.card('${id}')">${cardInner(c)}</div>`;
@@ -535,7 +523,7 @@ function renderPrompt() {
     html = `<div class="pt">Hand thrown in</div>All four players passed in both bidding rounds.`;
   } else {
     const a = currentActor();
-    html = a != null ? `<div class="wait">${E.SEAT_NAMES[a]} is deciding&hellip;</div>` : '';
+    html = a == null ? '' : `<div class="wait">${a === 0 ? 'Your turn' : E.SEAT_NAMES[a] + ' is deciding'}&hellip;</div>`;
   }
   box.innerHTML = html;
 }
@@ -647,7 +635,6 @@ function render() {
   document.getElementById('seat-south').innerHTML = southLabel();
   renderCenter();
   renderTricks();
-  renderUp();
   renderHand();
   renderPrompt();
   renderLog();

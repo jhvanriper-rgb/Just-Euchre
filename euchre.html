@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Euchre</title>
+<title>Just Euchre</title>
 <style>
   :root {
     --felt1:#2f7a52; --felt2:#1c4f36; --gold:#e8c15a;
@@ -162,6 +162,9 @@
     main { flex-direction:column; }
     #side { display:contents; }
     #promptbox { min-height:0; }
+    header { gap:12px; }
+    header h1 { font-size:19px; letter-spacing:1px; }
+    .meta { gap:10px; }
     #table { flex:none; min-height:560px; }
   }
   @media (max-width: 620px) {
@@ -200,7 +203,7 @@
 <body>
 <div id="app">
   <header>
-    <h1>EUCHRE</h1>
+    <h1>JUST EUCHRE</h1>
     <div class="score">
       <span class="team0">You &amp; North&ensp;<b id="sc0">0</b></span>
       <span>&mdash;</span>
@@ -257,6 +260,7 @@ let trumpBy = null;
 let stepTimer = null;   /* pending animated-step timer */
 let stepEvents = [];    /* events emitted by the current step / human action */
 let holdTrick = null;   /* completed trick kept visible at trick end */
+let askRestart = false; /* the Restart question is open */
 let holdEnd = false;    /* fifth trick still on show: keep the results box back */
 
 /* ------------------------------ event log ------------------------------ */
@@ -641,7 +645,16 @@ function renderOverlay() {
   const ov = document.getElementById('overlay');
   const target = game.target || E.TARGET_SCORE;
   let html = '';
-  if (holdEnd) {
+  if (askRestart) {
+    html = `<div class="modal">
+      <h2>Start a new game?</h2>
+      <p>The current score will be erased.</p>
+      <div class="btns" style="justify-content:center">
+        <button class="btn big" id="restartyes" onclick="ui.restartYes()">New game</button>
+        <button class="btn big ghost" onclick="ui.restartNo()">Keep playing</button>
+      </div>
+    </div>`;
+  } else if (holdEnd) {
     html = '';                       /* let the fifth trick be seen first */
   } else if (game.phase === 'gameOver') {
     const youWin = game.scores[0] >= target;
@@ -725,10 +738,12 @@ const ui = {
     if (game) humanAct(() => game.newGame());
   },
   restart() {
-    if (game && window.confirm('Start a new game? The current score will be erased.')) {
-      humanAct(() => game.newGame());
-    }
+    if (!game || holdEnd) return;
+    askRestart = true;
+    renderOverlay();
   },
+  restartNo() { askRestart = false; renderOverlay(); },
+  restartYes() { askRestart = false; humanAct(() => game.newGame()); },
 };
 
 /* ------------------------------ skill levels ------------------------------ */

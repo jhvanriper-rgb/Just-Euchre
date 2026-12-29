@@ -1,4 +1,4 @@
-# Euchre
+# Just Euchre
 
 A four-player Euchre game that runs in a web browser. You play South with a computer partner (North) against West and East. First side to 10 points wins.
 
@@ -58,7 +58,7 @@ Set one level for all three computer players or a different one for each.
 | Easy | Knows the rules but bids loosely and often plays the wrong card. |
 | Medium | Best standard play for its hand and the trick on the table. Remembers no earlier cards. |
 | Hard | Medium, plus it remembers the bowers and aces that have been played. |
-| Expert | Remembers every face card, ace and trump played, and thinks the hand through before each play. |
+| Expert | Remembers every face card, ace and trump played and who is out of each suit, and thinks the hand through before each bid and play. |
 
 ## Beginner help
 

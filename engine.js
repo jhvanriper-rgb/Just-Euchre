@@ -27,7 +27,7 @@
  * ========================================================================= */
 'use strict';
 
-const EUCHRE_VERSION = '1.2.0';
+const EUCHRE_VERSION = '1.3.0';
 
 const SUITS = ['S', 'H', 'D', 'C'];
 const SUIT_SYMBOL = { S: '♠', H: '♥', D: '♦', C: '♣' };
@@ -184,10 +184,13 @@ function sortHand(hand, trump) {
 /* Tunable numbers, set by playing many thousands of simulated hands. */
 const AI = {
   RB: 4, LB: 3.3, A: 2.6, K: 2.2, Q: 1.9, low: 1.5, // trump cards
-  sideAce: 1.3, sideKing: 0.3, voidSuit: 0.6,       // help outside trump
-  orderPartner: 6.2, orderOpp: 8.7, dealer: 7, name: 6.2, nameDealer: 6, // hand value needed to call
+  sideAce: 1.1, sideKing: 0.3, voidSuit: 0.6,       // help outside trump
+  dealer: 7, orderPartner: 6.2, orderFirst: 9.2, orderThird: 9,     // hand value needed in round one, by seat
+  nameFirst: 6.2, namePartner: 6.2, nameThird: 6.2, nameDealer: 6,    // and in round two
+  upBower: 1, upAce: 0.5, upLow: 0.25,              // what the turn-up is worth to the dealer's side
+  nextFirst: 1.5, nextPartner: 0, nextThird: 0,       // round two: same color as the turned-down suit
   close: 0.6,                                       // "either choice is fine" band
-  aloneLosers: 1.5,                                 // most likely losers allowed on a lone hand
+  aloneLosers: 1.7,                                 // most likely losers allowed on a lone hand
   leadLow: 5,
 };
 
@@ -235,9 +238,10 @@ function decideBid1(seat, hand, upCard, pub) {
   const partnerDeals = !isDealer && pub.teamOf(seat) === pub.teamOf(pub.dealer);
   const held = isDealer ? handAfterPickup(hand, upCard) : hand;
   const v = handValue(held, t);
-  const need = isDealer ? AI.dealer : partnerDeals ? AI.orderPartner : AI.orderOpp;
+  const first = seat === (pub.dealer + 1) % 4;
+  const need = isDealer ? AI.dealer : partnerDeals ? AI.orderPartner : first ? AI.orderFirst : AI.orderThird;
   // What the turn-up is worth to whoever picks it up.
-  const worth = upCard.r === 11 ? 1 : upCard.r === 14 ? 0.5 : 0.25;
+  const worth = upCard.r === 11 ? AI.upBower : upCard.r === 14 ? AI.upAce : AI.upLow;
   const score = v + (isDealer ? 0 : partnerDeals ? worth : -worth);
   const order = score >= need;
   const what = describeTrumpStrength(held, t);
@@ -250,13 +254,18 @@ function decideBid1(seat, hand, upCard, pub) {
 }
 
 function decideBid2(seat, hand, upCard, pub) {
-  const need = seat === pub.dealer ? AI.nameDealer : AI.name;
+  const pos = (seat - pub.dealer + 4) % 4;
+  const need = [AI.nameDealer, AI.nameFirst, AI.namePartner, AI.nameThird][pos];
+  const nextBonus = [0, AI.nextFirst, AI.nextPartner, AI.nextThird][pos];
   const opts = SUITS.filter(s => s !== upCard.s)
-    .map(suit => ({ suit, v: handValue(hand, suit) })).sort((a, b) => b.v - a.v);
+    .map(suit => ({ suit, v: handValue(hand, suit) + (suit === leftBowerSuit(upCard.s) ? nextBonus : 0) })).sort((a, b) => b.v - a.v);
   const best = opts[0];
   const nameIt = best.v >= need;
   const what = `${SUIT_NAME[best.suit]} (${describeTrumpStrength(hand, best.suit)})`;
-  const reason = nameIt
+  const isNext = best.suit === leftBowerSuit(upCard.s) && nextBonus > 0;
+  const reason = nameIt && isNext && handValue(hand, best.suit) < need
+    ? `Your best suit is ${what}. The dealer's side passed on ${SUIT_NAME[upCard.s]}, so they are likely weak in this suit of the same color too.`
+    : nameIt
     ? `Your best suit is ${what}. That is enough to expect three tricks.`
     : `Your best suit is only ${what}. Passing is safer than getting euchred.`;
   const acceptable = opts.filter(o => o.v >= need - AI.close && o.v >= best.v - AI.close).map(o => o.suit);
@@ -525,8 +534,8 @@ function groupOptions(list) {
  * 2 Medium  the best standard play for the hand and the trick on the table;
  *           remembers nothing from earlier tricks
  * 3 Hard    Medium, plus it remembers the bowers and aces that have been played
- * 4 Expert  remembers every face card, ace and trump played, compares them with
- *           its own hand, and thinks the hand through before each play
+ * 4 Expert  remembers every face card, ace and trump played and who has shown out
+ *           of a suit, and thinks the hand through before each bid and play
  * No level ever looks at a card it could not have seen.
  * ------------------------------------------------------------------------- */
 const LEVELS = [
@@ -540,78 +549,321 @@ function remembers(level, c, trump) {
   return false;
 }
 
-/* Expert: deal the cards it has not seen at random to the other players many
- * times, play each deal out, and keep the card that scores best on average.
- * The deals are guesses built from memory; the real hands are never consulted. */
-const EXPERT_DEALS = 40;
-function thinkAhead(seat, hand, trump, led, plays, pub, base, rand) {
-  const legal = legalCards(hand, led, trump);
-  if (legal.length === 1) return base.action;
-  const pool = unseenCards(hand, pub).filter(c => !plays.some(p => cardId(p.card) === cardId(c)));
-  const others = pub.active.filter(s => s !== seat);
-  const taken = pub.upTaken && seat !== pub.dealer && others.includes(pub.dealer) ? pool.find(c => cardId(c) === cardId(pub.upCard)) : null;
-  const total = legal.map(() => 0);
-  for (let n = 0; n < EXPERT_DEALS; n++) {
-    let deal = null, bestV = -1;
-    // Whoever called trump usually holds some: take the likelier of two guesses.
-    for (let k = 0; k < (others.includes(pub.maker) ? 2 : 1); k++) {
-      const cards = shuffleDeck(taken ? pool.filter(c => c !== taken) : pool, rand);
-      const h = {}; let i = 0;
-      for (const s of others) {
-        const want = pub.handSizes[s];
-        h[s] = taken && s === pub.dealer && want > 0 ? [taken] : [];
-        while (h[s].length < want && i < cards.length) h[s].push(cards[i++]);
-      }
-      const v = others.includes(pub.maker) ? trumpCards(h[pub.maker], trump).reduce((a, c) => a + effRank(c, trump), 0) : 0;
-      if (v > bestV) { bestV = v; deal = h; }
+/* ------------------------------ Expert's thinking ------------------------------
+ * Expert deals the cards it has not seen at random to the other players many
+ * times, finishes each imagined hand with standard play, and keeps the choice
+ * that scores best on average. The deals are guesses that fit what everyone at
+ * the table has seen: suits a player has shown out of, who called trump, and who
+ * passed. The real hands are never looked at.
+ *
+ * For speed a hand is a set of bits. For a given trump, each card has a bit in
+ * one of four groups of eight: three side suits, then trump (group 3), low to
+ * high, with the bowers on top of trump.
+ * ------------------------------------------------------------------------- */
+const FAST = {};
+for (const t of SUITS) {
+  const sides = SUITS.filter(s => s !== t), bit = {};
+  for (const c of makeDeck()) {
+    const g = effSuit(c, t) === 'T' ? 3 : sides.indexOf(c.s);
+    const rank = isRightBower(c, t) ? 7 : isLeftBower(c, t) ? 6 : [9, 10, 11, 12, 13, 14].indexOf(c.r);
+    bit[cardId(c)] = 1 << (g * 8 + rank);
+  }
+  FAST[t] = bit;
+}
+const GROUP = [0xff, 0xff00, 0xff0000, 0xff000000 | 0];
+const topBit = x => 31 - Math.clz32(x);
+const lowBit = x => 31 - Math.clz32(x & -x);
+const toBits = (cards, t) => { let m = 0; for (const c of cards) m |= FAST[t][cardId(c)]; return m; };
+/* Imagined deals don't need the secure generator the real shuffle uses. */
+const quickRand = n => Math.floor(Math.random() * n);
+
+/* Least useful card to give up (same order as throwCost). */
+function fastThrow(legal, hand) {
+  const side = legal & 0xffffff;
+  if (!side) return lowBit(legal);
+  const trump = hand & GROUP[3];
+  let best = -1, bv = 99;
+  for (let g = 0; g < 3; g++) {
+    const x = side & GROUP[g];
+    if (!x) continue;
+    const b = lowBit(x), r = b & 7;
+    const v = r + (r === 5 ? 20 : r === 4 ? 4 : 0) - (trump && r < 4 && !(x & (x - 1)) ? 3 : 0);
+    if (v < bv) { bv = v; best = b; }
+  }
+  return best;
+}
+function fastLead(hand, gone, making, isMaker, trickNo) {
+  const trump = hand & GROUP[3], out = ALLBITS.now & ~gone & ~hand;
+  const outT = out & GROUP[3];
+  if (outT && trump && making) {
+    const t = topBit(trump);
+    if (t > topBit(outT)) return t;
+    const n = popcount(trump);
+    if (n >= 3 || (isMaker && n >= 2 && trickNo === 0)) return t;
+  }
+  let best = -1, bv = -999;
+  for (let g = 0; g < 3; g++) {
+    const x = hand & GROUP[g];
+    if (!x) continue;
+    const n = popcount(x), t = topBit(x), l = lowBit(x);
+    if (t > topBit(out & GROUP[g])) { const v = (outT ? 600 : 900) - 10 * n; if (v > bv) { bv = v; best = t; } }
+    const v = 300 - 5 * (l & 7) + (n === 1 && trump ? 40 : 0);
+    if (v > bv) { bv = v; best = l; }
+  }
+  if (trump) {
+    const t = topBit(trump), boss = t > topBit(outT);
+    const v = !outT ? 700 : making ? 150 : boss && popcount(hand) <= 2 ? 650 : -1;
+    if (v > bv) best = making || boss ? t : lowBit(trump);
+  }
+  return best;
+}
+function popcount(x) { let n = 0; while (x) { x &= x - 1; n++; } return n; }
+const ALLBITS = { now: 0 };
+for (const t of SUITS) ALLBITS[t] = toBits(makeDeck(), t);
+
+function fastFollow(hand, led, bestCard, partnerWinning, last, gone) {
+  const own = hand & GROUP[led], legal = own || hand;
+  if (!(legal & (legal - 1))) return topBit(legal);
+  const bestG = bestCard >> 3;
+  if (partnerWinning) {
+    if (!last && led !== 3 && own && bestG === led) {
+      const t = topBit(own), out = ALLBITS.now & ~gone & ~hand & GROUP[led];
+      if (t > bestCard && t > topBit(out) && topBit(out) > bestCard) return t;
     }
-    for (let j = 0; j < legal.length; j++) {
-      const hands = {};
-      for (const s of others) hands[s] = deal[s].slice();
-      hands[seat] = hand.slice();
-      total[j] += playOut(seat, legal[j], hands, trump, plays, pub);
+    return fastThrow(legal, hand);
+  }
+  if (own) {
+    const win = bestG === led ? own & ~((2 << bestCard) - 1) : 0;
+    if (win) return !last && led !== 3 ? topBit(win) : lowBit(win);
+    return lowBit(own);
+  }
+  const trump = hand & GROUP[3];
+  const win = bestG === 3 ? (bestCard === 31 ? 0 : trump & ~((2 << bestCard) - 1)) : trump;
+  return win ? lowBit(win) : fastThrow(legal, hand);
+}
+
+/* Finish an imagined hand. x: { hands, active (true/false by seat), n, maker,
+ * loner, trickNo, took (makers' tricks), gone }; trick so far in led, best, bestSeat,
+ * count. Returns the makers' points (negative when euchred). */
+function fastFinish(x, seat, first) {
+  const h = x.hands, n = x.n, team = x.maker & 1;
+  let { led, best, bestSeat, count, trickNo, took, gone } = x, card = first;
+  while (trickNo < 5) {
+    if (card < 0) {
+      card = count === 0 ? fastLead(h[seat], gone, (seat & 1) === team, seat === x.maker, trickNo)
+        : fastFollow(h[seat], led, best, ((bestSeat ^ seat) & 1) === 0, count === n - 1, gone);
+    }
+    h[seat] &= ~(1 << card);
+    gone |= 1 << card;
+    const g = card >> 3;
+    if (count === 0) { led = g; best = card; bestSeat = seat; }
+    else if (g === (best >> 3) ? card > best : g === 3) { best = card; bestSeat = seat; }
+    count++;
+    card = -1;
+    if (count === n) {
+      if ((bestSeat & 1) === team) took++;
+      trickNo++; count = 0; seat = bestSeat;
+      if (took >= 3 && took + (5 - trickNo) < 5) return 1; // nothing left to settle
+      if (took + (5 - trickNo) < 3) return -2;
+    } else do { seat = (seat + 1) & 3; } while (seat === x.out);
+  }
+  return took < 3 ? -2 : took < 5 ? 1 : x.loner ? 4 : 2;
+}
+
+/* Worth of a hand for making trump, on bits (same scale as handValue). */
+function fastValue(h) {
+  const t = h & GROUP[3], n = popcount(t);
+  let v = 0;
+  if (t & (1 << 31)) v += AI.RB;
+  if (t & (1 << 30)) v += AI.LB;
+  if (t & (1 << 29)) v += AI.A;
+  if (t & (1 << 28)) v += AI.K;
+  if (t & (1 << 27)) v += AI.Q;
+  v += AI.low * popcount(t & 0x07000000);
+  for (let g = 0; g < 3; g++) {
+    const x = h & GROUP[g];
+    if (x & (32 << (g * 8))) v += AI.sideAce;
+    if (x & (16 << (g * 8))) v += AI.sideKing;
+    if (!x && n >= 2) v += AI.voidSuit;
+  }
+  return v;
+}
+function fastDiscard(h) {
+  const side = h & 0xffffff;
+  if (!side) return h & (h - 1);
+  let best = -1, bv = 99;
+  for (let g = 0; g < 3; g++) {
+    let x = side & GROUP[g];
+    const n = popcount(x), ace = x & (32 << (g * 8));
+    while (x) {
+      const b = lowBit(x), r = b & 7;
+      const v = r + (r === 5 ? 30 : n === 1 ? -12 : r === 4 && n === 2 && !ace ? 4 : 0);
+      if (v < bv) { bv = v; best = b; }
+      x &= x - 1;
     }
   }
+  return h & ~(1 << best);
+}
+
+/* Random hands for the other players that respect suits they have shown out of.
+ * Returns lists of cards by seat, plus `rest` (the cards nobody holds). */
+function guessDeal(pool, others, sizes, trump, voids, fixed) {
+  const cards = shuffleDeck(pool, quickRand), h = [[], [], [], []];
+  const free = s => sizes[s] - h[s].length;
+  if (fixed) h[fixed.seat].push(fixed.card);
+  let list = fixed ? cards.filter(c => c !== fixed.card) : cards;
+  const can = (s, c) => !voids || !voids[s].size || !voids[s].has(effSuit(c, trump));
+  if (voids && others.some(s => voids[s].size)) { // place the hardest cards first
+    const room = c => others.reduce((n, s) => n + (can(s, c) ? 1 : 0), 0);
+    list = [1, 2, 3, 0].flatMap(n => list.filter(c => room(c) === n));
+  }
+  let spare = list.length - others.reduce((n, s) => n + free(s), 0);
+  const rest = [];
+  for (const c of list) {
+    let slots = 0;
+    for (const s of others) if (can(s, c)) slots += free(s);
+    let k = quickRand(Math.max(1, slots + Math.max(0, spare)));
+    if (k >= slots) { rest.push(c); spare--; continue; }
+    for (const s of others) if (can(s, c)) { k -= free(s); if (k < 0) { h[s].push(c); break; } }
+  }
+  for (const s of others) while (free(s) > 0 && rest.length) h[s].push(rest.pop()); // voids left a gap
+  return { h, rest };
+}
+
+const XP = {
+  deals: 120, edge: 0.02,        // imagined deals per card, and the lead needed to overrule the standard play
+  bidDeals: 150, bidEdge: 0.05,  // the same for bids
+  tries: 4, makerMin: 5.5,       // redeal up to 4 times until the maker's hand looks worth calling
+};
+
+function thinkAhead(seat, hand, trump, led, plays, pub, base, deadline) {
+  const legal = legalCards(hand, led, trump);
+  if (legal.length === 1) return base.action;
+  const F = FAST[trump], pool = unseenCards(hand, pub);
+  const others = pub.active.filter(s => s !== seat);
+  const fixed = pub.upTaken && seat !== pub.dealer && others.includes(pub.dealer) && pub.handSizes[pub.dealer] > 0
+    && pool.some(c => cardId(c) === cardId(pub.upCard)) ? { seat: pub.dealer, card: pool.find(c => cardId(c) === cardId(pub.upCard)) } : null;
+  const hidden = others.includes(pub.maker), mine = toBits(hand, trump);
+  const makerPlayed = hidden && pub.makerPlayed ? toBits(pub.makerPlayed, trump) : 0;
+  ALLBITS.now = ALLBITS[trump];
+  const gone = ALLBITS.now & ~toBits(pool, trump) & ~mine;
+  const x0 = { n: pub.active.length, out: pub.loner == null ? -1 : (pub.loner + 2) % 4, maker: pub.maker, loner: pub.loner != null,
+    trickNo: pub.trickNo, took: pub.tricks[pub.makers], gone, led: -1, best: -1, bestSeat: -1, count: plays.length };
+  if (plays.length) {
+    const b = currentBest(plays, trump);
+    x0.led = F[cardId(plays[0].card)]; x0.led = topBit(x0.led) >> 3;
+    x0.best = topBit(F[cardId(b.card)]); x0.bestSeat = b.seat;
+  }
+  const cards = legal.map(c => topBit(F[cardId(c)])), total = legal.map(() => 0);
+  const sign = pub.teamOf(seat) === pub.makers ? 1 : -1;
+  let n = 0;
+  for (; n < XP.deals; n++) {
+    if (deadline && n >= 10 && Date.now() >= deadline) break; // out of time: use the deals so far
+    let bits = null;
+    for (let k = 0; k < XP.tries; k++) {
+      const d = guessDeal(pool, others, pub.handSizes, trump, pub.voids, fixed).h;
+      bits = d.map(cs => toBits(cs, trump));
+      // The maker had a hand worth calling.
+      if (!hidden || fastValue(bits[pub.maker] | makerPlayed) >= XP.makerMin) break;
+    }
+    bits[seat] = mine;
+    for (let j = 0; j < cards.length; j++) total[j] += sign * fastFinish({ ...x0, hands: bits.slice() }, seat, cards[j]);
+  }
   // Prefer the standard play unless another card is clearly better.
-  let pick = legal.findIndex(c => cardId(c) === cardId(base.action));
-  const edge = EXPERT_DEALS * 0.03;
-  let bar = total[pick] + edge;
+  let pick = legal.findIndex(c => cardId(c) === cardId(base.action)), bar = total[pick] + n * XP.edge;
   total.forEach((v, j) => { if (v > bar) { bar = v; pick = j; } });
   return legal[pick];
 }
 
-/* Finish one imagined hand with standard play; returns net points for `me`. */
-function playOut(me, first, hands, trump, plays, pub) {
-  const tricks = pub.tricks.slice();
-  let trick = plays.slice(), seat = me, trickNo = pub.trickNo, card = first;
-  const none = new Set();
-  const view = { ...pub, playedIds: none, deadIds: none };
-  while (trickNo < 5) {
-    if (!card) {
-      const h = hands[seat];
-      if (!h.length) break;
-      view.trickNo = trickNo;
-      card = h.length === 1 ? h[0] : trick.length
-        ? decideFollow(seat, h, trump, effSuit(trick[0].card, trump), trick, view).action
-        : decideLead(seat, h, trump, view).action;
-    }
-    const h = hands[seat];
-    h.splice(h.indexOf(card), 1);
-    trick.push({ seat, card });
-    card = null;
-    if (trick.length >= pub.active.length) {
-      seat = trickWinner(trick, trump);
-      tricks[pub.teamOf(seat)]++;
-      trickNo++;
-      trick = [];
-    } else {
-      seat = pub.active[(pub.active.indexOf(seat) + 1) % pub.active.length];
-    }
+/* Play out a call from the bidding. hands: card lists by seat (five each). */
+function tryCall(hands, trump, maker, alone, dealer, upCard, round) {
+  const h = hands.map(cs => toBits(cs, trump)), out = alone ? (maker + 2) % 4 : -1;
+  if (round === 1 && out !== dealer) h[dealer] = fastDiscard(h[dealer] | FAST[trump][cardId(upCard)]);
+  let lead = (dealer + 1) % 4;
+  if (lead === out) lead = (lead + 1) % 4;
+  ALLBITS.now = ALLBITS[trump];
+  const gone = round === 2 ? FAST[trump][cardId(upCard)] : 0;
+  return fastFinish({ hands: h, n: alone ? 3 : 4, out, maker, loner: alone, trickNo: 0, took: 0, gone, led: -1, best: -1, bestSeat: -1, count: 0 }, lead, -1);
+}
+
+/* Losers on a lone hand, on bits (same as loserCount). */
+function fastLosers(h) {
+  const t = h & GROUP[3], n = popcount(t);
+  const rb = !!(t & (1 << 31)), lb = !!(t & (1 << 30)), ta = !!(t & (1 << 29));
+  let losers = rb ? 0 : 1;
+  if (!lb && n < 4) losers += rb && ta ? 0.5 : 1;
+  if (rb && lb && !ta && n < 4) losers += 0.4;
+  for (let g = 0; g < 3; g++) {
+    let x = h & GROUP[g], top = 5;
+    while (x) { const b = topBit(x), r = b & 7; if (r === top) top--; else losers += r === 4 ? 0.7 : 1; x &= ~(1 << b); }
   }
-  const took = tricks[pub.makers];
-  const pts = took < 3 ? -2 : took < 5 ? 1 : pub.loner != null ? 4 : 2;
-  // A small nudge for tricks keeps it playing properly when the points are settled.
-  return (pub.teamOf(me) === pub.makers ? 1 : -1) * (pts + 0.02 * took);
+  return losers;
+}
+/* Would a standard player with these cards call? Returns { suit, alone } or null.
+ * Same rules as decideBid1, decideBid2 and decideAlone, without the wording. */
+function standardBid(cards, seat, round, pub, force) {
+  const up = pub.upCard, pos = (seat - pub.dealer + 4) % 4;
+  let suit = null, held = 0;
+  if (round === 1) {
+    held = toBits(cards, up.s);
+    if (pos === 0) held = fastDiscard(held | FAST[up.s][cardId(up)]);
+    const worth = up.r === 11 ? AI.upBower : up.r === 14 ? AI.upAce : AI.upLow;
+    const score = fastValue(held) + (pos === 0 ? 0 : pos === 2 ? worth : -worth);
+    if (score >= [AI.dealer, AI.orderFirst, AI.orderPartner, AI.orderThird][pos]) suit = up.s;
+  } else {
+    let bv = -1;
+    const next = [0, AI.nextFirst, AI.nextPartner, AI.nextThird][pos];
+    for (const s of SUITS) {
+      if (s === up.s) continue;
+      const b = toBits(cards, s), v = fastValue(b) + (s === leftBowerSuit(up.s) ? next : 0);
+      if (v > bv) { bv = v; suit = s; held = b; }
+    }
+    if (!force && bv < [AI.nameDealer, AI.nameFirst, AI.namePartner, AI.nameThird][pos]) suit = null;
+  }
+  if (!suit) return null;
+  const alone = pub.scores[pub.teamOf(seat)] < pub.target - 1 && popcount(held & GROUP[3]) >= 3 && fastLosers(held) <= AI.aloneLosers;
+  return { suit, alone };
+}
+
+/* Expert bidding: compare passing with every sensible call. */
+function thinkBid(seat, hand, round, pub, deadline) {
+  const std = standardBid(hand, seat, round, pub, round === 2 && pub.stick && seat === pub.dealer);
+  const v = s => handValue(round === 1 && seat === pub.dealer ? handAfterPickup(hand, pub.upCard) : hand, s);
+  const suits = (round === 1 ? [pub.upCard.s] : SUITS.filter(s => s !== pub.upCard.s)).filter(s => v(s) >= 4 || (std && std.suit === s));
+  const mustCall = round === 2 && pub.stick && seat === pub.dealer;
+  if (!suits.length && !mustCall) return null;
+  const opts = suits.flatMap(s => [{ suit: s, alone: false }, { suit: s, alone: true }]);
+  if (!mustCall) opts.push(null);
+  const total = opts.map(() => 0), pool = unseenCards(hand, pub).filter(c => cardId(c) !== cardId(pub.upCard));
+  const others = [0, 1, 2, 3].filter(s => s !== seat), sizes = [5, 5, 5, 5];
+  const pos = (seat - pub.dealer + 3) % 4;                 // how many bid before me this round
+  const order = [1, 2, 3, 4].map(i => (pub.dealer + i) % 4);
+  let n = 0;
+  for (; n < XP.bidDeals; n++) {
+    if (deadline && n >= 10 && Date.now() >= deadline) break;
+    let hands = null;
+    for (let k = 0; k < XP.tries; k++) {                   // fit the passes already heard
+      hands = guessDeal(pool, others, sizes, null, null, null).h;
+      hands[seat] = hand;
+      const passed = round === 1 ? order.slice(0, pos).map(s => [s, 1])
+        : order.filter(s => s !== seat).map(s => [s, 1]).concat(order.slice(0, pos).map(s => [s, 2]));
+      if (!passed.some(([s, r]) => standardBid(hands[s], s, r, pub, false))) break;
+    }
+    opts.forEach((o, j) => {
+      let r = round, i = pos, who = seat, call = o;
+      while (!call) {                                      // I pass: let the others bid
+        i++;
+        if (i > 3) { i = 0; r++; if (r > 2) break; }
+        who = order[i];
+        call = standardBid(hands[who], who, r, pub, r === 2 && i === 3 && pub.stick);
+      }
+      if (call) total[j] += tryCall(hands, call.suit, who, call.alone, pub.dealer, pub.upCard, r) * ((who ^ seat) & 1 ? -1 : 1);
+    });
+  }
+  let pick = std ? opts.findIndex(o => o && o.suit === std.suit && o.alone === std.alone) : opts.length - 1;
+  let bar = total[pick] + n * XP.bidEdge;
+  total.forEach((t, j) => { if (t > bar) { bar = t; pick = j; } });
+  return opts[pick];
 }
 
 /* What a computer player at `level` does with a decision. */
@@ -620,7 +872,7 @@ function playAtLevel(level, base, seat, hand, trump, led, plays, pub, rand) {
     const legal = legalCards(hand, led, trump);
     return legal[rand(legal.length)];
   }
-  if (level >= 4) return thinkAhead(seat, hand, trump, led, plays, pub, base, rand);
+  if (level >= 4) return thinkAhead(seat, hand, trump, led, plays, pub, base);
   return base.action;
 }
 /* Easy's mistakes, in percent. */
@@ -664,6 +916,7 @@ class EuchreGame {
     this.maker = null;                         // seat that fixed trump
     this.calledRound = 0;                      // 1 = ordered up, 2 = named
     this.upState = 'up';                       // up | down | taken | aside
+    this.plansAlone = null;                    // an Expert's lone-hand plan, made with the bid
     this.buried = null;                        // dealer's discard (dealer's eyes only)
     this.loner = null;
     this.tricks = [0, 0];
@@ -716,6 +969,9 @@ class EuchreGame {
       active: this.activeSeats || [0, 1, 2, 3],
       handSizes: this.hands.map(h => h.length),
       upTaken: this.upState === 'taken',
+      makerPlayed: this.maker == null ? [] : this.allPlays.filter(p => p.seat === this.maker).map(p => p.card),
+      stick: false,                            // stick the dealer: not used in this game
+      voids: level >= 4 ? this.shownVoids() : null,
       teamOf: s => g.teamOf(s),
       seatNames: SEAT_NAMES,
     };
@@ -727,6 +983,19 @@ class EuchreGame {
     const now = this.trickPlays.map(p => p.card);
     return new Set(this.allPlays.map(p => p.card)
       .filter(c => now.includes(c) || remembers(level, c, this.trump)).map(cardId));
+  }
+
+  /* Suits each player has shown out of, by failing to follow. */
+  shownVoids() {
+    const out = [new Set(), new Set(), new Set(), new Set()];
+    if (!this.trump || !this.activeSeats) return out;
+    const n = this.activeSeats.length;
+    let led = null;
+    this.allPlays.forEach((p, i) => {
+      const e = effSuit(p.card, this.trump);
+      if (i % n === 0) led = e; else if (e !== led) out[p.seat].add(led);
+    });
+    return out;
   }
 
   /* Cards this seat knows are out of play: a turned-down card (everyone saw
@@ -766,6 +1035,18 @@ class EuchreGame {
     }
   }
 
+  /* Expert decides the call and whether to go alone in one step. */
+  _expertBid(seat, round) {
+    this.plansAlone = null;
+    if (this.levelOf(seat) < 4) return false;
+    const call = thinkBid(seat, this.hands[seat], round, this.buildPublic(seat));
+    if (call) this.plansAlone = { seat, alone: call.alone };
+    if (round === 1) this._resolveBid1(seat, call ? 'order' : 'pass');
+    else this._resolveBid2(seat, call ? call.suit : null);
+    this.bidIdx++;
+    return true;
+  }
+
   /* Easy players misjudge some hands: they pass good ones and call thin ones. */
   _easyBid(seat) { return this.levelOf(seat) === 1 && this._randInt(100) < EASY.wrongBid; }
   _easyLikes(seat, suit) { return trumpCards(this.hands[seat], suit).length >= 2; }
@@ -790,6 +1071,7 @@ class EuchreGame {
     const seat = this.bidQueue[this.bidIdx];
     const actor = this._bidActor(seat);
     if (actor === 'human') return false;
+    if (this._expertBid(seat, 1)) return true;
     const rec = decideBid1(seat, this.hands[seat], this.upCard, this.buildPublic(seat));
     this._resolveBid1(seat, this._easyBid(seat) ? (rec.action === 'order' ? 'pass' : this._easyLikes(seat, this.upCard.s) ? 'order' : 'pass') : rec.action);
     this.bidIdx++;
@@ -805,6 +1087,7 @@ class EuchreGame {
     const seat = this.bidQueue[this.bidIdx];
     const actor = this._bidActor(seat);
     if (actor === 'human') return false;
+    if (this._expertBid(seat, 2)) return true;
     const rec = decideBid2(seat, this.hands[seat], this.upCard, this.buildPublic(seat));
     this._resolveBid2(seat, rec.action === 'name' && !this._easyBid(seat) ? rec.suit : null);
     this.bidIdx++;
@@ -874,6 +1157,10 @@ class EuchreGame {
   stepAlone() {
     const seat = this.maker;
     if (this._bidActor(seat) === 'human') return false;
+    if (this.plansAlone && this.plansAlone.seat === seat) {
+      this._resolveAlone(seat, this.plansAlone.alone ? 'alone' : 'pass');
+      return true;
+    }
     const rec = decideAlone(seat, this._makerHand(), this.trump, this.buildPublic(seat));
     this._resolveAlone(seat, rec.action);
     return true;
@@ -1131,7 +1418,7 @@ const Euchre = {
   SEAT_NAMES, SEAT_SHORT, teamName,
   isRedSuit, suitColor, isRightBower, isLeftBower, isBower,
   effSuit, effRank, trickWinner, legalCards, currentBest,
-  LEVELS, EASY, remembers, AI, handValue, handAfterPickup, loserCount, unseenCards, isBoss, winsNow, trumpCards,
+  XP, thinkBid, standardBid, tryCall, fastFinish, LEVELS, EASY, remembers, thinkAhead, AI, handValue, handAfterPickup, loserCount, unseenCards, isBoss, winsNow, trumpCards,
   bowerInfo, sortHand, leftBowerSuit,
   decideBid1, decideBid2, decideAlone, decideDiscard, decideLead, decideFollow,
 };

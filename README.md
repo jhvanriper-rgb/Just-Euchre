@@ -2,9 +2,33 @@
 
 A four-player Euchre game that runs in a web browser. You play South with a computer partner (North) against West and East. First side to 10 points wins.
 
-## Play
+## Install
 
-Download `euchre.html` and `engine.js` into the same folder and open `euchre.html`. Nothing to install.
+You need a current web browser (Chrome, Edge, Firefox or Safari). There is nothing else to install, and the game works offline.
+
+1. On this page, click the green **Code** button, then **Download ZIP**.
+2. Extract the ZIP file. Don't run the game from inside the ZIP.
+3. Open the extracted `euchre-main` folder and double-click `euchre.html`.
+
+If it opens in a text editor, right-click `euchre.html`, choose **Open With**, and pick your browser.
+
+Or, with Git:
+
+```
+git clone https://github.com/jhvanriper-rgb/euchre.git
+```
+
+Then open `euchre.html` in the `euchre` folder.
+
+Keep `euchre.html` and `engine.js` in the same folder. The game won't start without both.
+
+### Update
+
+Download the ZIP again and replace the old folder, or run `git pull` in the `euchre` folder. Replace all the files together, because the page and the engine have to match.
+
+### Uninstall
+
+Delete the folder.
 
 ## Rules
 
@@ -41,6 +65,8 @@ The computer players never see hidden cards. Cards are shuffled with the browser
 The log does not list the cards played, so remembering them is up to you. After each hand, the coach points out plays you could improve.
 
 ## Tests
+
+You only need this if you change the code. It requires [Node.js](https://nodejs.org).
 
 ```
 node test_engine.js

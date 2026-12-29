@@ -119,13 +119,59 @@
   #overlay { position:fixed; inset:0; background:rgba(4,10,7,.74); display:none;
     align-items:center; justify-content:center; z-index:50; }
   .modal { background:#132b1f; border:2px solid var(--gold); border-radius:14px; padding:26px 30px;
-    max-width:480px; max-height:92vh; overflow-y:auto; text-align:center; box-shadow:0 12px 40px rgba(0,0,0,.6); }
+    max-width:480px; max-height:calc(92vh / var(--zoom, 1)); overflow-y:auto; text-align:center; box-shadow:0 12px 40px rgba(0,0,0,.6); }
   .modal h2 { margin:0 0 12px; color:var(--gold); }
   .modal p { margin:8px 0; line-height:1.5; }
   .modal .scoreline { font-size:18px; color:#fff; }
 
   footer { margin-top:10px; font-size:12px; color:#9db3a5; text-align:center; }
-  @media (max-width: 980px) { main { flex-direction:column; } #side { width:100%; } }
+
+  #tricks { position:absolute; top:12px; left:14px; z-index:2; background:rgba(0,0,0,.30);
+    border:1px solid var(--line); border-radius:10px; padding:7px 12px; font-size:14px; }
+  #tricks .uplabel { margin-bottom:2px; }
+  #tricks .tr { display:flex; align-items:baseline; justify-content:space-between; gap:14px; white-space:nowrap; }
+  #tricks b { font-size:26px; line-height:1.15; color:#fff; }
+  #tricks .t0 { color:#9fd6b7; } #tricks .t1 { color:#f0b9a0; }
+  .narrow { display:none; }
+
+  /* Tablet and phone: the prompt and its buttons sit right under your cards. */
+  @media (max-width: 980px) {
+    main { flex-direction:column; }
+    #side { display:contents; }
+    #promptbox { min-height:0; }
+    #table { flex:none; min-height:560px; }
+  }
+  @media (max-width: 620px) {
+    #app { padding:6px 6px 16px; }
+    header { gap:2px 12px; padding:3px 10px; margin-bottom:5px; }
+    header h1 { display:none; }
+    .score { gap:7px; font-size:13px; } .score b { font-size:22px; }
+    .meta { gap:10px; font-size:12px; flex:1 1 100%; justify-content:flex-end; } .meta .btn { padding:3px 9px; font-size:12px; }
+    #handinfo { display:none; }
+    main { gap:6px; }
+    #table { min-height:0; padding:8px; border-width:4px; gap:6px; }
+    .wide { display:none; } .narrow { display:inline; }
+    .seat { min-width:0; padding:5px 6px; }
+    .seat .who, .youseat { font-size:12px; white-space:normal; }
+    .seat .who { margin-bottom:4px; }
+    .backs { flex-wrap:nowrap; }
+    .back { width:22px; height:31px; }
+    .back + .back { margin-left:-15px; }
+    .upback { width:42px; height:60px; }
+    .sidewrap { flex:none; height:210px; gap:0; }
+    .sidewrap .seat { width:62px; }
+    #center { position:static; transform:none; grid-template-columns:repeat(3, 58px); grid-template-rows:repeat(3, 65px); }
+    .mid { font-size:11px; } .mid .trickno, .mid .winname { font-size:11.5px; }
+    .card { width:49px; height:70px; } .card .big { font-size:24px; }
+    .card.sm { width:44px; height:62px; } .card.sm .big { font-size:20px; }
+    #handrow { gap:4px; min-height:72px; flex-wrap:nowrap; }
+    #upwrap { top:6px; right:8px; } #upwrap .uplabel { font-size:9px; letter-spacing:.5px; margin-bottom:2px; }
+    #tricks { top:6px; left:8px; padding:4px 8px; font-size:12px; } #tricks b { font-size:20px; } #tricks .tr { gap:8px; }
+    .panel { padding:9px 10px; }
+    #promptbox { font-size:14px; line-height:1.35; }
+    .btn { padding:10px 14px; }
+    .modal { padding:18px 16px; margin:0 8px; }
+  }
 </style>
 </head>
 <body>
@@ -146,6 +192,7 @@
 
   <main>
     <section id="table">
+      <div id="tricks"></div>
       <div id="upwrap"><div class="uplabel" id="uplabel">Turn-up</div><div id="upcard"></div></div>
       <div class="seatrow" id="seat-north"></div>
       <div class="sidewrap">
@@ -344,7 +391,7 @@ function seatHtml(seat) {
   const lonerTag = out ? ' <span class="dimtxt">sitting out</span>' : game.loner === seat ? ' <span class="badgetag">ALONE</span>' : '';
   const backs = Array.from({ length: n }, () => '<div class="back"></div>').join('');
   return `<div class="seat${active ? ' active' : ''}${out ? ' out' : ''}">
-    <div class="who">${E.SEAT_NAMES[seat]}${dealer}${lonerTag}</div>
+    <div class="who">${seat === 2 ? 'North<span class="wide"> (partner)</span>' : E.SEAT_NAMES[seat]}${dealer}${lonerTag}</div>
     <div class="backs">${backs}</div>
   </div>`;
 }
@@ -373,12 +420,10 @@ function renderCenter() {
   }
   let mid = '';
   if (held) {
-    mid = `<span class="winname">${E.SEAT_NAMES[held.winner]} wins trick ${held.trickNo}</span>
-           <span>Tricks&nbsp; ${game.tricks[0]}–${game.tricks[1]}</span>`;
+    mid = `<span class="winname">${['You win', 'West wins', 'North wins', 'East wins'][held.winner]} trick ${held.trickNo}</span>`;
   } else if (!isTerminal()) {
     if (game.phase === 'play') {
-      mid = `<span class="trickno">Trick ${Math.min(game.trickNo + 1, 5)} of 5</span>
-             <span>Tricks&nbsp; ${game.tricks[0]}–${game.tricks[1]}</span>`;
+      mid = `<span class="trickno">Trick ${Math.min(game.trickNo + 1, 5)} of 5</span>`;
       if (game.loner != null) mid += `<span class="lonerbadge">${E.SEAT_SHORT[game.loner]} alone</span>`;
     } else if (game.loner != null) {
       mid = `<span class="lonerbadge">${game.loner === 0 ? 'You play' : E.SEAT_SHORT[game.loner] + ' plays'} alone</span>`;
@@ -386,6 +431,16 @@ function renderCenter() {
   }
   html += `<div class="mid">${mid}</div>`;
   document.getElementById('center').innerHTML = html;
+}
+
+/* Tricks taken this hand, by side. */
+function renderTricks() {
+  const el = document.getElementById('tricks');
+  const show = game.phase === 'play' || (isTerminal() && game.phase !== 'throwin');
+  el.style.display = show ? '' : 'none';
+  el.innerHTML = `<div class="uplabel">Tricks</div>
+    <div class="tr t0"><span><span class="wide">You &amp; North</span><span class="narrow">Us</span></span><b>${game.tricks[0]}</b></div>
+    <div class="tr t1"><span><span class="wide">West &amp; East</span><span class="narrow">Them</span></span><b>${game.tricks[1]}</b></div>`;
 }
 
 function renderUp() {
@@ -591,6 +646,7 @@ function render() {
   document.getElementById('seat-east').innerHTML = seatHtml(3);
   document.getElementById('seat-south').innerHTML = southLabel();
   renderCenter();
+  renderTricks();
   renderUp();
   renderHand();
   renderPrompt();
@@ -680,6 +736,18 @@ try {
   const probe = E.createGame({ autoMode: true });
   Object.getPrototypeOf(probe).runAI = function () { /* cascade disabled */ };
 } catch (err) { /* fall back to the synchronous cascade */ }
+
+/* Grow the whole table to fill a large screen (never shrink it). */
+function fit() {
+  const app = document.getElementById('app'), modal = document.getElementById('overlay');
+  const wide = window.innerWidth > 980;
+  const z = wide ? Math.max(1, Math.min(window.innerWidth / 1240, window.innerHeight / 735, 2.5)) : 1;
+  app.style.zoom = z;
+  modal.style.zoom = z;
+  modal.style.setProperty('--zoom', z);
+}
+window.addEventListener('resize', fit);
+fit();
 
 game = E.createGame({ target: E.TARGET_SCORE, humanSeat: 0, onEvent });
 setupSkill();

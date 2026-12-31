@@ -10,23 +10,23 @@ You need a current web browser (Chrome, Edge, Firefox or Safari). There is nothi
 
 1. On this page, click the green **Code** button, then **Download ZIP**.
 2. Extract the ZIP file. Don't run the game from inside the ZIP.
-3. Open the extracted `euchre-main` folder and double-click `euchre.html`.
+3. Open the extracted `Just-Euchre-main` folder and double-click `euchre.html`.
 
 If it opens in a text editor, right-click `euchre.html`, choose **Open With**, and pick your browser.
 
 Or, with Git:
 
 ```
-git clone https://github.com/jhvanriper-rgb/euchre.git
+git clone https://github.com/jhvanriper-rgb/Just-Euchre.git
 ```
 
-Then open `euchre.html` in the `euchre` folder.
+Then open `euchre.html` in the `Just-Euchre` folder.
 
 Keep `euchre.html`, `engine.js` and `tutor.js` in the same folder. The game won't start without `engine.js`, and the tutor needs `tutor.js`.
 
 ### Update
 
-Download the ZIP again and replace the old folder, or run `git pull` in the `euchre` folder. Replace all the files together, because the page and the engine have to match.
+Download the ZIP again and replace the old folder, or run `git pull` in the `Just-Euchre` folder. Replace all the files together, because the page and the engine have to match.
 
 ### Uninstall
 

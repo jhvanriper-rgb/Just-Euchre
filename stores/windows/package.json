@@ -24,9 +24,9 @@
       "target": "appx"
     },
     "appx": {
-      "identityName": "REPLACE-from-Partner-Center",
-      "publisher": "CN=REPLACE-from-Partner-Center",
-      "publisherDisplayName": "REPLACE-from-Partner-Center",
+      "identityName": "JVanRiper.JustEuchre",
+      "publisher": "CN=235BE9A2-6527-4CB0-84B7-9892662E52E3",
+      "publisherDisplayName": "JVanRiper",
       "applicationId": "JustEuchre",
       "backgroundColor": "#123324"
     }

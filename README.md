@@ -2,6 +2,8 @@
 
 A four-player Euchre game that runs in a web browser. You play South with a computer partner (North) against West and East. First side to 10 points wins.
 
+![Just Euchre in play](screenshot.png)
+
 ## Install
 
 You need a current web browser (Chrome, Edge, Firefox or Safari). There is nothing else to install, and the game works offline.
@@ -49,6 +51,12 @@ The game follows the [Bicycle rules for Euchre](https://bicyclecards.com/rules/e
 | Lone player takes all 5 | 4 |
 | Makers or lone player take fewer than 3 (euchred) | 2 to the defenders |
 
+## At the table
+
+- **Trump first:** your trump cards sort to the left side of your hand, right bower first, then left bower, then ace on down.
+- **Who made trump:** a badge with the trump suit marks that player for the rest of the hand. It reads **ORDERED** (round one) or **CALLED** (round two). Small screens show only the suit.
+- **Replay hand:** when a hand ends, or is thrown in, you can deal it again with the same cards and dealer. The score goes back to what it was before that hand. The computer players may not bid or play the same way again.
+
 ## Skill levels
 
 Set one level for all three computer players or a different one for each.
@@ -72,7 +80,7 @@ The tutor watches how you play and gives you a report after 20 hands, then a new
 - **Mistakes you repeat:** how often, what they cost, how to fix them, and your latest example
 - **What you do well,** and whether you're improving
 
-It judges your decisions, not your results, so bad cards don't count against you. The record stays in your browser, and you can erase it. Hands played with Beginner help on aren't counted.
+It judges your decisions, not your results, so bad cards don't count against you. The record stays in your browser, and you can erase it. Hands played with Beginner help on aren't counted, and neither are replayed hands.
 
 ## Fair play
 

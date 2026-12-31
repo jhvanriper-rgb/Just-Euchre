@@ -47,6 +47,10 @@
   .youseat { margin-bottom:0; }
   .badge { font-size:11px; background:var(--gold); color:#3a2c07; border-radius:4px; padding:1px 5px; font-weight:bold; }
   .badgetag { font-size:10px; background:#b3261e; color:#fff; border-radius:4px; padding:1px 5px; font-weight:bold; }
+  .maker { display:inline-block; font-size:11px; font-weight:bold; background:#fdfaf1; color:#191919;
+    border:2px solid var(--gold); border-radius:10px; padding:0 6px; vertical-align:middle; }
+  .maker i { font-style:normal; font-size:15px; line-height:1; }
+  .maker i.red { color:#b3261e; }
   .backs { display:flex; gap:3px; flex-wrap:wrap; }
   .back { width:30px; height:42px; border-radius:4px;
     background:repeating-linear-gradient(45deg,#31518f 0 5px,#22375f 5px 10px);
@@ -272,9 +276,11 @@ let game = null;
 let log = [];
 let handOverInfo = null;
 let trumpBy = null;
+let trumpHow = '';      /* 'ORDERED' (round one) or 'CALLED' (round two) */
 let stepTimer = null;   /* pending animated-step timer */
 let stepEvents = [];    /* events emitted by the current step / human action */
 let holdTrick = null;   /* completed trick kept visible at trick end */
+let replaying = false;  /* dealing the same hand again */
 let askRestart = false; /* the Restart question is open */
 let holdEnd = false;    /* fifth trick still on show: keep the results box back */
 
@@ -293,17 +299,17 @@ function onEvent(e) {
     case 'deal':
       log = []; handOverInfo = null; trumpBy = null;
       holdTrick = null; holdEnd = false; stepEvents = [];
-      tutorHand = []; tutorSaid = '';
+      tutorHand = replaying ? null : []; tutorSaid = '';   /* seen cards aren't judged */
       add(`Hand ${d.handNo}: ${V(d.dealer, 'deal', 'deals')}.`, 'sys');
       break;
     case 'bid':
       if (d.action === 'order') {
-        trumpBy = d.seat;
+        trumpBy = d.seat; trumpHow = 'ORDERED';
         add(d.seat === e.game.dealer
           ? `${V(d.seat, 'pick', 'picks')} it up. ${E.SUIT_NAME[d.suit]} are trump.`
           : `${V(d.seat, 'order', 'orders')} it up. ${E.SUIT_NAME[d.suit]} are trump.`, 'bid');
       } else if (d.action === 'name') {
-        trumpBy = d.seat;
+        trumpBy = d.seat; trumpHow = 'CALLED';
         add(`${V(d.seat, 'name', 'names')} ${E.SUIT_NAME[d.suit]} as trump.`, 'bid');
       } else add(`${V(d.seat, 'pass', 'passes')}.`, 'bid');
       break;
@@ -440,6 +446,14 @@ function renderHeader() {
 /* The lone player's partner takes no part in the hand. */
 function sitsOut(seat) { return game.loner != null && (game.loner + 2) % 4 === seat; }
 
+/* Marks the player who made trump, for the rest of the hand. */
+function makerTag(seat) {
+  if (!game.trump || trumpBy !== seat) return '';
+  const red = E.isRedSuit(game.trump) ? ' class="red"' : '';
+  const label = `${trumpHow === 'ORDERED' ? 'Ordered up' : 'Called'} ${E.SUIT_NAME[game.trump]}`;
+  return ` <span class="maker" title="${label}" aria-label="${label}"><i${red}>${E.SUIT_SYMBOL[game.trump]}</i><span class="wide"> ${trumpHow}</span></span>`;
+}
+
 function seatHtml(seat) {
   const active = currentActor() === seat && !isTerminal();
   const n = game.hands[seat].length;
@@ -448,7 +462,7 @@ function seatHtml(seat) {
   const lonerTag = out ? ' <span class="dimtxt">sitting out</span>' : game.loner === seat ? ' <span class="badgetag">ALONE</span>' : '';
   const backs = Array.from({ length: n }, () => '<div class="back"></div>').join('');
   return `<div class="seat${active ? ' active' : ''}${out ? ' out' : ''}">
-    <div class="who">${seat === 2 ? 'North<span class="wide"> (partner)</span>' : E.SEAT_NAMES[seat]}${dealer}${lonerTag}</div>
+    <div class="who">${seat === 2 ? 'North<span class="wide"> (partner)</span>' : E.SEAT_NAMES[seat]}${dealer}${makerTag(seat)}${lonerTag}</div>
     <div class="backs">${backs}</div>
   </div>`;
 }
@@ -458,7 +472,7 @@ function southLabel() {
   const dealer = game.dealer === 0 ? ' <span class="badge">D</span>' : '';
   const out = sitsOut(0);
   const lonerTag = out ? ' <span class="dimtxt">sitting out</span>' : game.loner === 0 ? ' <span class="badgetag">ALONE</span>' : '';
-  return `<div class="youseat${active ? ' active' : ''}${out ? ' out' : ''}"><b>${E.SEAT_NAMES[0]}</b>${dealer}${lonerTag}</div>`;
+  return `<div class="youseat${active ? ' active' : ''}${out ? ' out' : ''}"><b>${E.SEAT_NAMES[0]}</b>${dealer}${makerTag(0)}${lonerTag}</div>`;
 }
 
 function renderCenter() {
@@ -687,6 +701,7 @@ function renderOverlay() {
       ${handOverInfo ? `<p>${handOverInfo.summary}</p>${coachFeedbackHtml(handOverInfo.hints)}${tutorNoteHtml()}` : ''}
       <div class="btns" style="justify-content:center">
         <button class="btn big" onclick="ui.newGame()">New game</button>
+        <button class="btn big ghost" onclick="ui.replay()">Replay hand</button>
       </div>
     </div>`;
   } else if (game.phase === 'handOver' && handOverInfo) {
@@ -698,6 +713,7 @@ function renderOverlay() {
       ${coachFeedbackHtml(h.hints)}${tutorNoteHtml()}
       <div class="btns" style="justify-content:center">
         <button class="btn big" onclick="ui.next()">Next hand ▸</button>
+        <button class="btn big ghost" onclick="ui.replay()">Replay hand</button>
       </div>
     </div>`;
   } else if (game.phase === 'throwin') {
@@ -706,6 +722,7 @@ function renderOverlay() {
       <p>Everyone passed twice, so nobody made trump. The deal moves to the left.</p>
       <div class="btns" style="justify-content:center">
         <button class="btn big" onclick="ui.redeal()">Next deal ▸</button>
+        <button class="btn big ghost" onclick="ui.replay()">Replay hand</button>
       </div>
     </div>`;
   }
@@ -870,6 +887,12 @@ const ui = {
   },
   redeal() {
     if (game && game.phase === 'throwin') humanAct(() => game.nextHand());
+  },
+  replay() {
+    if (!game || !isTerminal()) return;
+    replaying = true;
+    humanAct(() => game.replayHand());
+    replaying = false;
   },
   newGame() {
     if (game) humanAct(() => game.newGame());

@@ -167,7 +167,8 @@ function sortHand(hand, trump) {
   return hand.slice().sort((a, b) => {
     const sa = effSuit(a, trump) === 'T' ? 1 : 0;
     const sb = effSuit(b, trump) === 'T' ? 1 : 0;
-    if (sa !== sb) return sa - sb; // trump last
+    if (sa !== sb) return sb - sa; // trump first
+    if (sa) return effRank(b, trump) - effRank(a, trump); // right bower, left bower, then down
     if (a.s !== b.s) return SUITS.indexOf(a.s) - SUITS.indexOf(b.s);
     return b.r - a.r;
   });
@@ -943,12 +944,14 @@ class EuchreGame {
 
   teamOf(seat) { return seat % 2; }            // 0 = You & North, 1 = West & East
 
-  startHand() {
+  startHand(sameDeck) {
     this.handNo++;
     this.hints = [];
     this.pendingHuman = null;
     this.allPlays = [];
-    const deck = this._shuffle(makeDeck(), this._randInt);
+    const deck = sameDeck || this._shuffle(makeDeck(), this._randInt);
+    this.deck = deck;                          // kept so the hand can be replayed
+    this.startScores = this.scores.slice();
     this.hands = [deck.slice(0, 5), deck.slice(5, 10), deck.slice(10, 15), deck.slice(15, 20)];
     this.upCard = deck[20];
     this.trump = null;
@@ -974,6 +977,14 @@ class EuchreGame {
     if (this.phase === 'gameOver') return;
     this.dealer = (this.dealer + 1) % 4;
     this.startHand();
+  }
+
+  /* Deal the current hand again: same cards, same dealer, and the score as it
+   * stood before the hand. */
+  replayHand() {
+    this.scores = this.startScores.slice();
+    this.handNo--;
+    this.startHand(this.deck);
   }
 
   newGame() {

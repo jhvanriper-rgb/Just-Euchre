@@ -1,0 +1,45 @@
+STORE LISTING (same text for every store)
+
+Name: Just Euchre
+Short description (80 characters): Classic four-player Euchre against the computer, with a coach and tutor.
+Category: Card game
+
+Description:
+Just Euchre Rules
+
+The game follows the Bicycle rules for Euchre.
+
+- 24 cards, 9 through ace, five to each player, one turned up.
+- The jack of trump (right bower) is the highest card. The other jack of the same color (left bower) is second and counts as trump.
+- Round one: order up the turn-up or pass. If it is ordered up, the dealer must take it and discard one card face down.
+- Round two: name any other suit or pass. If everyone passes again, the deal moves left.
+- Only the player who made trump may go alone.
+- You must follow suit if you can.
+
+SCORING
+- Makers take 3 or 4 tricks: 1 point
+- Makers take all 5: 2 points
+- Lone player takes 3 or 4: 1 point
+- Lone player takes all 5: 4 points
+- Makers or lone player take fewer than 3 (euchred): 2 points to the defenders
+
+SKILL LEVELS
+Set one level for all three computer players or a different one for each.
+- Easy: Knows the rules but bids loosely and often plays the wrong card.
+- Medium: Best standard play for its hand and the trick on the table. Remembers no earlier cards.
+- Hard: Medium, plus it remembers the bowers and aces that have been played.
+- Expert: Remembers every face card, ace and trump played and who is out of each suit, and thinks the hand through before each bid and play.
+
+BEGINNER HELP
+Turn on Beginner help in the side panel. On each turn it suggests a play, then goes through your other choices and says why each one is fine or weaker. It covers bidding, going alone, discarding and every card you can play. It uses only your hand and cards already seen.
+
+FAIR PLAY
+Cards are shuffled with a secure random generator.
+The computer players do not cheat and never see hidden cards.
+The log does not list the cards played, so remembering them is up to you.
+After each hand, the coach points out plays you could improve.
+
+REPLAY
+You can now replay a hand with the exact same cards as last dealt. This is intended as a learning tool not a cheat.
+
+Keywords (Apple, 100 characters): euchre,cards,card game,trick taking,bowers,partner,offline,tutor,classic

@@ -27,7 +27,7 @@
  * ========================================================================= */
 'use strict';
 
-const EUCHRE_VERSION = '1.4.0';
+const EUCHRE_VERSION = '1.5.0';
 
 const SUITS = ['S', 'H', 'D', 'C'];
 const SUIT_SYMBOL = { S: '♠', H: '♥', D: '♦', C: '♣' };
@@ -261,16 +261,20 @@ function decideBid2(seat, hand, upCard, pub) {
   const opts = SUITS.filter(s => s !== upCard.s)
     .map(suit => ({ suit, v: handValue(hand, suit) + (suit === leftBowerSuit(upCard.s) ? nextBonus : 0) })).sort((a, b) => b.v - a.v);
   const best = opts[0];
-  const nameIt = best.v >= need;
+  const mustCall = !!pub.stick && seat === pub.dealer;
+  const nameIt = mustCall || best.v >= need;
   const what = `${SUIT_NAME[best.suit]} (${describeTrumpStrength(hand, best.suit)})`;
   const isNext = best.suit === leftBowerSuit(upCard.s) && nextBonus > 0;
-  const reason = nameIt && isNext && handValue(hand, best.suit) < need
+  const reason = mustCall && best.v < need
+    ? `You are the dealer and everyone passed, so you must name trump. Your best suit is ${what}.`
+    : nameIt && isNext && handValue(hand, best.suit) < need
     ? `Your best suit is ${what}. The dealer's side passed on ${SUIT_NAME[upCard.s]}, so they are likely weak in this suit of the same color too.`
     : nameIt
     ? `Your best suit is ${what}. That is enough to expect three tricks.`
     : `Your best suit is only ${what}. Passing is safer than getting euchred.`;
   const acceptable = opts.filter(o => o.v >= need - AI.close && o.v >= best.v - AI.close).map(o => o.suit);
-  if (best.v < need + AI.close) acceptable.push('pass');
+  if (mustCall && !acceptable.includes(best.suit)) acceptable.push(best.suit);
+  if (!mustCall && best.v < need + AI.close) acceptable.push('pass');
   return { action: nameIt ? 'name' : 'pass', suit: nameIt ? best.suit : null, reason, acceptable };
 }
 
@@ -921,6 +925,10 @@ const EASY = { wrongCard: 45, wrongBid: 20, wrongDiscard: 60 };
 
 /* ------------------------------ game engine ------------------------------ */
 
+const SAVED = ['scores', 'startScores', 'handNo', 'dealer', 'hints', 'pendingHuman', 'phase', 'stick', 'deck', 'hands',
+  'allPlays', 'upCard', 'upState', 'trump', 'makers', 'maker', 'calledRound', 'plansAlone', 'buried', 'loner', 'tricks',
+  'trickNo', 'trickPlays', 'leader', 'curSeat', 'activeSeats', 'bidQueue', 'bidIdx'];
+
 class EuchreGame {
   constructor(opts = {}) {
     this.target = opts.target || TARGET_SCORE;
@@ -928,6 +936,7 @@ class EuchreGame {
     this.level = opts.level || 2;              // 1 Easy .. 4 Expert (see LEVELS)
     this.seatLevels = opts.seatLevels || null; // optional level per seat (testing)
     this.autoMode = !!opts.autoMode;           // AI drives every seat (testing)
+    this.stickDealer = !!opts.stickDealer;     // house rule, applied from the next deal
     this._shuffle = opts.shuffle || shuffleDeck;
     this._randInt = opts.randInt || randInt;
     this.onEvent = opts.onEvent || (() => {});
@@ -942,6 +951,17 @@ class EuchreGame {
 
   emit(type, data) { this.onEvent({ type, data, game: this }); }
 
+  /* The game in progress as plain data, and back again. */
+  snapshot() {
+    const out = {};
+    for (const k of SAVED) if (this[k] !== undefined) out[k] = this[k];
+    return JSON.parse(JSON.stringify(out));
+  }
+
+  restore(data) {
+    for (const k of SAVED) if (data[k] !== undefined) this[k] = data[k];
+  }
+
   teamOf(seat) { return seat % 2; }            // 0 = You & North, 1 = West & East
 
   startHand(sameDeck) {
@@ -952,6 +972,7 @@ class EuchreGame {
     const deck = sameDeck || this._shuffle(makeDeck(), this._randInt);
     this.deck = deck;                          // kept so the hand can be replayed
     this.startScores = this.scores.slice();
+    this.stick = this.stickDealer;
     this.hands = [deck.slice(0, 5), deck.slice(5, 10), deck.slice(10, 15), deck.slice(15, 20)];
     this.upCard = deck[20];
     this.trump = null;
@@ -1021,7 +1042,7 @@ class EuchreGame {
       handSizes: this.hands.map(h => h.length),
       upTaken: this.upState === 'taken',
       makerPlayed: this.maker == null ? [] : this.allPlays.filter(p => p.seat === this.maker).map(p => p.card),
-      stick: false,                            // stick the dealer: not used in this game
+      stick: !!this.stick,                     // the dealer must call in round two
       voids: level >= 4 ? this.shownVoids() : null,
       teamOf: s => g.teamOf(s),
       seatNames: SEAT_NAMES,
@@ -1031,9 +1052,9 @@ class EuchreGame {
   /* Cards played face up this hand that this level remembers. The trick on the
    * table is in plain sight, so everyone knows it. */
   playedIds(level) {
-    const now = this.trickPlays.map(p => p.card);
+    const now = this.trickPlays.map(p => cardId(p.card));
     return new Set(this.allPlays.map(p => p.card)
-      .filter(c => now.includes(c) || remembers(level, c, this.trump)).map(cardId));
+      .filter(c => now.includes(cardId(c)) || remembers(level, c, this.trump)).map(cardId));
   }
 
   /* Suits each player has shown out of, by failing to follow. */
@@ -1140,7 +1161,8 @@ class EuchreGame {
     if (actor === 'human') return false;
     if (this._expertBid(seat, 2)) return true;
     const rec = decideBid2(seat, this.hands[seat], this.upCard, this.buildPublic(seat));
-    this._resolveBid2(seat, rec.action === 'name' && !this._easyBid(seat) ? rec.suit : null);
+    const stuck = this.stick && seat === this.dealer;
+    this._resolveBid2(seat, rec.action === 'name' && (stuck || !this._easyBid(seat)) ? rec.suit : null);
     this.bidIdx++;
     return true;
   }
@@ -1340,6 +1362,7 @@ class EuchreGame {
     if (this.pendingHuman && this.pendingHuman.type === 'bid2') {
       if (suit && (suit === this.upCard.s || !SUITS.includes(suit))) throw new Error('illegal suit');
       const seat = this.pendingHuman.seat;
+      if (!suit && this.stick && seat === this.dealer) throw new Error('the dealer must call');
       const rec = decideBid2(seat, this.hands[seat], this.upCard, this.buildPublic(seat));
       this._pushHintIfBad('bid2', 'Bidding, round 2', suit || 'pass', rec);
       this.pendingHuman = null;

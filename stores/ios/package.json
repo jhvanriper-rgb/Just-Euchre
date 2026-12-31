@@ -1,0 +1,14 @@
+{
+  "name": "just-euchre-ios",
+  "version": "1.5.0",
+  "private": true,
+  "dependencies": {
+    "@capacitor/core": "^8",
+    "@capacitor/haptics": "^8",
+    "@capacitor/ios": "^8"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8",
+    "@capacitor/assets": "^3"
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "name": "just-euchre",
+  "productName": "Just Euchre",
+  "version": "1.5.0",
+  "private": true,
+  "main": "main.js",
+  "description": "Four-player Euchre against the computer",
+  "author": "jhvanriper",
+  "scripts": {
+    "start": "electron .",
+    "store": "electron-builder --win appx"
+  },
+  "devDependencies": {
+    "electron": "^45",
+    "electron-builder": "^26"
+  },
+  "build": {
+    "appId": "com.jhvanriper.justeuchre",
+    "files": [
+      "main.js",
+      "app/**"
+    ],
+    "win": {
+      "target": "appx"
+    },
+    "appx": {
+      "identityName": "REPLACE-from-Partner-Center",
+      "publisher": "CN=REPLACE-from-Partner-Center",
+      "publisherDisplayName": "REPLACE-from-Partner-Center",
+      "applicationId": "JustEuchre",
+      "backgroundColor": "#123324"
+    }
+  }
+}

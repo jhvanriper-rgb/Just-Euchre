@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Just Euchre</title>
 <style>
   :root {
@@ -123,7 +123,10 @@
   .helpbox .tag { font-size:12px; color:#9fd6b7; } .helpbox .weak .tag { color:#c3cec7; }
   .helpbox .note { margin-top:7px; color:#cfe6d6; font-size:13px; }
 
-  #tutorbtn { width:120px; padding:4px 6px; font-size:14px; }
+  .stats { width:100%; border-collapse:collapse; font-size:14px; margin-top:6px; }
+  .stats td, .stats th { padding:4px 6px; border-bottom:1px solid var(--line); text-align:right; }
+  .stats td:first-child, .stats th:first-child { text-align:left; }
+  #tutorbtn, .statbtn { width:120px; padding:4px 6px; font-size:14px; }
   #tutorbtn.new { background:linear-gradient(#f0d27a,#d9ae3f); color:#33270a; border-color:#8a6d1d; font-weight:bold; }
   .modal.tutor { max-width:620px; text-align:left; }
   .modal.tutor h2 { text-align:center; margin-bottom:2px; }
@@ -215,6 +218,45 @@
     .btn { padding:10px 14px; }
     .modal { padding:18px 16px; margin:0 8px; }
   }
+
+  /* Phone held sideways: the table fills the screen and everything else scrolls beside it. */
+  @media (orientation: landscape) and (max-height: 500px) {
+    #app { max-width:none; padding:4px max(6px, env(safe-area-inset-right)) 4px max(6px, env(safe-area-inset-left)); }
+    header { flex-wrap:nowrap; gap:12px; padding:2px 10px; margin-bottom:4px; }
+    header h1, #handinfo, footer { display:none; }
+    .score { font-size:13px; } .score b { font-size:20px; }
+    .meta { font-size:12px; } .meta .btn { padding:2px 9px; font-size:12px; }
+    main { flex-direction:row; gap:6px; height:calc(100vh - 46px);
+      height:calc(100dvh - 46px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+    #table { flex:1.7; min-height:0; height:100%; padding:4px; border-width:3px; gap:2px; justify-content:space-between; }
+    #side { display:flex; flex:1; width:auto; min-width:0; height:100%; overflow-y:auto; gap:6px; }
+    #side .panel { flex:none; padding:7px 9px; }
+    #promptbox { min-height:0; font-size:13px; line-height:1.3; }
+    #log { height:120px; }
+    .wide { display:none; } .narrow { display:inline; }
+    .seat { min-width:0; padding:3px 6px; }
+    .seat .who, .youseat { font-size:11px; }
+    .seat .who { margin-bottom:2px; }
+    .backs { flex-wrap:nowrap; }
+    .back { width:18px; height:25px; } .back + .back { margin-left:-12px; }
+    .upback { width:30px; height:43px; }
+    .sidewrap { flex:none; gap:0; }
+    #center { position:static; transform:none; grid-template-columns:repeat(3, 46px); grid-template-rows:repeat(3, 52px); gap:2px; }
+    .card { width:46px; height:64px; } .card .big { font-size:22px; }
+    .card.sm { width:36px; height:50px; } .card.sm .big { font-size:17px; } .card.sm .tl { font-size:9px; top:2px; left:3px; }
+    .trumpsign { width:28px; height:28px; font-size:19px; }
+    .mid { font-size:9.5px; gap:1px; line-height:1.1; } .mid .trickno, .mid .winname { font-size:9.5px; }
+    #handrow { gap:4px; min-height:66px; flex-wrap:nowrap; }
+    #tricks { top:4px; left:4px; padding:2px 7px; font-size:11px; } #tricks b { font-size:15px; } #tricks .tr { gap:8px; }
+    .btn { padding:8px 11px; }
+    .modal { padding:12px 16px; }
+  }
+
+  /* Touch screens: no double-tap zoom, no cards stuck raised, no zoom on the menus. */
+  body { -webkit-tap-highlight-color:transparent; padding-top:env(safe-area-inset-top); padding-bottom:env(safe-area-inset-bottom); }
+  button, select, input, .card { touch-action:manipulation; }
+  @media (hover: none) { .card.playable:hover { transform:none; box-shadow:0 2px 5px rgba(0,0,0,.5); } }
+  @media (pointer: coarse) { .skillrow select { font-size:16px; } }
 </style>
 </head>
 <body>
@@ -250,6 +292,9 @@
       <div class="panel" id="promptbox"></div>
       <div class="panel" id="skills">
         <div class="skillrow help"><label for="helpbox">Beginner help</label><input type="checkbox" id="helpbox"></div>
+        <div class="skillrow help"><label for="stickbox">Stick the dealer</label><input type="checkbox" id="stickbox" title="If everyone passes twice, the dealer must name trump. Starts with the next deal."></div>
+        <div class="skillrow"><label for="speed">Speed</label><select id="speed"><option value="1.8">Slow</option><option value="1">Normal</option><option value="0.45">Fast</option></select></div>
+        <div class="skillrow"><span>Record</span><button class="btn ghost statbtn" onclick="ui.stats()">Show</button></div>
         <div class="skillrow"><span id="tutorlabel">Tutor</span><button class="btn ghost" id="tutorbtn" onclick="ui.tutor()">Report</button></div>
         <div class="skillrow all"><label for="skall">Skill, all players</label><select id="skall"></select></div>
         <div class="skillrow"><label for="sk1">West</label><select id="sk1"></select></div>
@@ -281,6 +326,11 @@ let stepTimer = null;   /* pending animated-step timer */
 let stepEvents = [];    /* events emitted by the current step / human action */
 let holdTrick = null;   /* completed trick kept visible at trick end */
 let replaying = false;  /* dealing the same hand again */
+let replayed = false;   /* this hand is a replay: keep it out of the record */
+let gameCounted = false;/* this game's result is already in the record */
+let gameLevel = null;   /* level name for the record: 'Mixed' once they differ */
+let statsOpen = false, statsClear = false;
+let speed = 1;          /* multiplies every animation delay */
 let askRestart = false; /* the Restart question is open */
 let holdEnd = false;    /* fifth trick still on show: keep the results box back */
 
@@ -300,6 +350,8 @@ function onEvent(e) {
       log = []; handOverInfo = null; trumpBy = null;
       holdTrick = null; holdEnd = false; stepEvents = [];
       tutorHand = replaying ? null : []; tutorSaid = '';   /* seen cards aren't judged */
+      replayed = replaying;
+      if (d.handNo === 1 && !replaying) { gameCounted = false; gameLevel = null; }
       add(`Hand ${d.handNo}: ${V(d.dealer, 'deal', 'deals')}.`, 'sys');
       break;
     case 'bid':
@@ -328,7 +380,7 @@ function onEvent(e) {
       if (d.trickNo >= 5) holdEnd = true;
       add(`Trick ${d.trickNo}: ${V(d.winner, 'win', 'wins')} (${d.tricks[0]}–${d.tricks[1]}).`, 'sys');
       break;
-    case 'handOver': handOverInfo = d; setTimeout(() => { tutorHandDone(); renderTutorRow(); if (!holdEnd) renderOverlay(); }, 60); add(d.summary, 'score'); break;
+    case 'handOver': handOverInfo = d; countHand(d); setTimeout(() => { tutorHandDone(); renderTutorRow(); if (!holdEnd) renderOverlay(); }, 60); add(d.summary, 'score'); break;
     case 'throwin': add('Everyone passed twice. The hand is thrown in.', 'sys'); break;
   }
 }
@@ -362,13 +414,13 @@ const DELAYS = { bid: 350, play: 420, hold: 1500, end: 2200, last: 600, resume: 
 
 function schedule(ms) {
   if (stepTimer) clearTimeout(stepTimer);
-  stepTimer = setTimeout(() => { stepTimer = null; advance(); }, ms);
+  stepTimer = setTimeout(() => { stepTimer = null; advance(); }, ms * speed);
 }
 
 /* Leave the fifth trick on the table for a beat, then show the results box. */
 function finishHand() {
   if (stepTimer) clearTimeout(stepTimer);
-  stepTimer = setTimeout(() => { stepTimer = null; holdEnd = false; render(); }, DELAYS.end);
+  stepTimer = setTimeout(() => { stepTimer = null; holdEnd = false; render(); }, DELAYS.end * speed);
 }
 
 /* With one card left there is nothing to decide, so play it for the player. */
@@ -382,12 +434,12 @@ function playLastCard() {
   stepTimer = setTimeout(() => {
     stepTimer = null;
     if (onLastCard()) ui.card(E.cardId(game.hands[0][0]));
-  }, DELAYS.last);
+  }, DELAYS.last * speed);
 }
 
 function advance() {
   if (!game) return;
-  if (game.pendingHuman || isTerminal()) { render(); return; }
+  if (game.pendingHuman || isTerminal()) { render(); playLastCard(); return; }
   stepEvents = [];
   game.step();
   const ended = stepEvents.some(ev => ev.type === 'trickEnd');
@@ -569,9 +621,10 @@ function renderPrompt() {
       case 'bid2': {
         const btns = E.SUITS.filter(s => s !== game.upCard.s)
           .map(s => `<button class="btn" onclick="ui.name('${s}')">${E.SUIT_NAME[s]} ${E.SUIT_SYMBOL[s]}</button>`).join('');
+        const stuck = game.stick && game.dealer === 0;
         html = `<div class="pt">Your bid, round 2</div>
-          Name trump (any suit except the turn-up ${E.SUIT_SYMBOL[game.upCard.s]}), or pass.
-          <div class="btns">${btns}<button class="btn ghost" onclick="ui.name(null)">Pass</button></div>`;
+          ${stuck ? 'You deal and everyone passed, so you must name trump' : 'Name trump'} (any suit except the turn-up ${E.SUIT_SYMBOL[game.upCard.s]})${stuck ? '.' : ', or pass.'}
+          <div class="btns">${btns}${stuck ? '' : '<button class="btn ghost" onclick="ui.name(null)">Pass</button>'}</div>`;
         break;
       }
       case 'discard':
@@ -682,6 +735,8 @@ function renderOverlay() {
   let html = '';
   if (tutorOpen) {
     html = tutorHtml();
+  } else if (statsOpen) {
+    html = statsHtml();
   } else if (askRestart) {
     html = `<div class="modal">
       <h2>Start a new game?</h2>
@@ -744,6 +799,84 @@ function render() {
   renderTutorRow();
   renderLog();
   renderOverlay();
+  saveGame();
+}
+
+/* ------------------------------ record ------------------------------ */
+
+let stats = {};
+try {
+  const old = JSON.parse(localStorage.getItem('euchre-stats'));
+  if (old && typeof old === 'object') stats = old;
+} catch (err) { /* no record yet */ }
+function saveStats() {
+  try { localStorage.setItem('euchre-stats', JSON.stringify(stats)); } catch (err) { /* kept for this visit only */ }
+}
+function levelName() {
+  if (skill[1] !== skill[2] || skill[2] !== skill[3]) return 'Mixed';
+  return E.LEVELS.find(l => l.id === skill[1]).name;
+}
+function noteLevel() {
+  const now = levelName();
+  gameLevel = gameLevel == null || gameLevel === now ? now : 'Mixed';
+}
+/* A hand counts the first time it is played. A game counts the first time it ends. */
+function countHand(d) {
+  noteLevel();
+  const r = stats[gameLevel] || (stats[gameLevel] = { won: 0, lost: 0, hands: 0, euchred: 0, gotEuchred: 0, lone: 0, loneMade: 0, loneAll: 0 });
+  if (!replayed) {
+    r.hands++;
+    if (d.scoringTeam !== d.makers) { if (d.makers === 1) r.euchred++; else r.gotEuchred++; }
+    if (d.loner === 0) {
+      r.lone++;
+      if (d.scoringTeam === 0) { r.loneMade++; if (d.tricks[0] === 5) r.loneAll++; }
+    }
+  }
+  if (d.gameOver && !gameCounted) {
+    gameCounted = true;
+    if (d.scoringTeam === 0) r.won++; else r.lost++;
+  }
+  saveStats();
+}
+function statsHtml() {
+  if (statsClear) return `<div class="modal"><h2>Erase your record?</h2>
+    <div class="btns" style="justify-content:center"><button class="btn big" onclick="ui.statsErase()">Erase</button>
+    <button class="btn big ghost" onclick="ui.statsAsk()">Keep it</button></div></div>`;
+  const names = E.LEVELS.map(l => l.name).concat('Mixed').filter(n => stats[n]);
+  const row = (label, f) => `<tr><td>${label}</td>${names.map(n => `<td>${f(stats[n])}</td>`).join('')}</tr>`;
+  const table = names.length ? `<table class="stats"><tr><th></th>${names.map(n => `<th>${n}</th>`).join('')}</tr>
+    ${row('Games won', r => r.won)}${row('Games lost', r => r.lost)}${row('Hands played', r => r.hands)}
+    ${row('You euchred them', r => r.euchred)}${row('You got euchred', r => r.gotEuchred)}
+    ${row('Your lone hands made', r => `${r.loneMade} of ${r.lone}`)}${row('Lone, all 5 tricks', r => r.loneAll)}</table>`
+    : '<p>Nothing yet. Finish a hand and it shows up here.</p>';
+  return `<div class="modal"><h2>Your record</h2><p class="dimtxt">By the computer players' skill level. Replayed hands aren't counted.</p>${table}
+    <div class="btns" style="justify-content:center"><button class="btn big" onclick="ui.statsClose()">Close</button>
+    ${names.length ? '<button class="btn ghost" onclick="ui.statsAsk()">Start over</button>' : ''}</div></div>`;
+}
+
+/* ------------------------------ saved game ------------------------------ */
+
+/* Saved after every screen update, so a reload picks up where you left off. */
+function saveGame() {
+  try {
+    localStorage.setItem('euchre-game', JSON.stringify({ v: 1, game: game.snapshot(), log, handOverInfo,
+      trumpBy, trumpHow, replayed, gameCounted, gameLevel }));
+  } catch (err) { /* not saved */ }
+}
+function loadGame() {
+  let fresh = null;
+  try {
+    const s = JSON.parse(localStorage.getItem('euchre-game'));
+    if (!s || s.v !== 1 || !Array.isArray(s.game.hands)) return;
+    fresh = game.snapshot();
+    game.restore(s.game);
+    log = s.log; handOverInfo = s.handOverInfo; trumpBy = s.trumpBy; trumpHow = s.trumpHow;
+    replayed = s.replayed; gameCounted = s.gameCounted; gameLevel = s.gameLevel;
+    tutorHand = null;   /* the start of this hand wasn't kept, so don't judge it */
+    render();
+  } catch (err) {       /* damaged save: play the fresh deal instead */
+    if (fresh) game.restore(fresh);
+  }
 }
 
 /* ------------------------------ player controls ------------------------------ */
@@ -845,6 +978,10 @@ function tutorHtml() {
 }
 
 const ui = {
+  stats() { if (holdEnd) return; statsOpen = true; renderOverlay(); },
+  statsClose() { statsOpen = false; statsClear = false; renderOverlay(); },
+  statsAsk() { statsClear = !statsClear; renderOverlay(); },
+  statsErase() { stats = {}; statsClear = false; saveStats(); renderOverlay(); },
   tutor() {
     if (!Tutor || holdEnd) return;
     runTutor(true);
@@ -930,6 +1067,19 @@ function applySkill() {
   showSkill();
 }
 function setupSkill() {
+  const stick = document.getElementById('stickbox');
+  stick.checked = game.stickDealer;
+  stick.onchange = () => {
+    game.stickDealer = stick.checked;
+    try { localStorage.setItem('euchre-stick', stick.checked ? '1' : '0'); } catch (err) { /* not saved */ }
+  };
+  const pace = document.getElementById('speed');
+  try { const v = localStorage.getItem('euchre-speed'); if (['1.8', '1', '0.45'].includes(v)) speed = +v; } catch (err) { /* normal */ }
+  pace.value = String(speed);
+  pace.onchange = () => {
+    speed = +pace.value;
+    try { localStorage.setItem('euchre-speed', pace.value); } catch (err) { /* not saved */ }
+  };
   const box = document.getElementById('helpbox');
   box.checked = helpOn;
   box.onchange = () => {
@@ -973,8 +1123,11 @@ function fit() {
 window.addEventListener('resize', fit);
 fit();
 
-game = E.createGame({ target: E.TARGET_SCORE, humanSeat: 0, onEvent });
+let stickOn = false;
+try { stickOn = localStorage.getItem('euchre-stick') === '1'; } catch (err) { /* off */ }
+game = E.createGame({ target: E.TARGET_SCORE, humanSeat: 0, onEvent, stickDealer: stickOn });
 setupSkill();
+loadGame();
 render();
 schedule(DELAYS.boot);
 </script>

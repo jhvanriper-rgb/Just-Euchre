@@ -1,0 +1,1136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Just Euchre</title>
+<style>
+  :root {
+    --felt1:#2f7a52; --felt2:#1c4f36; --gold:#e8c15a;
+    --panel:rgba(8,22,15,.85); --line:rgba(255,255,255,.14);
+  }
+  * { box-sizing:border-box; }
+  html,body { margin:0; padding:0; }
+  body {
+    font-family:Georgia,'Times New Roman',serif;
+    background:radial-gradient(1200px 700px at 50% 30%, #245c40, #123324 70%, #0c2418);
+    color:#f2ede0; min-height:100vh;
+  }
+  #app { max-width:1240px; margin:0 auto; padding:14px 16px 24px; }
+
+  header { display:flex; align-items:center; gap:18px; flex-wrap:wrap; padding:10px 14px;
+    background:var(--panel); border:1px solid var(--line); border-radius:12px; margin-bottom:12px; }
+  header h1 { margin:0; font-size:26px; letter-spacing:3px; color:var(--gold); }
+  .score { display:flex; align-items:baseline; gap:10px; font-size:14px; }
+  .score b { font-size:30px; color:#fff; }
+  .score .team0 { color:#9fd6b7; } .score .team1 { color:#f0b9a0; }
+  .meta { margin-left:auto; display:flex; gap:16px; align-items:center; font-size:14px; color:#d8cfb8; }
+  .meta .trump { color:var(--gold); font-weight:bold; }
+  .suitcol.red { color:#ff8a80; } .suitcol.blk { color:#fff; }
+
+  main { display:flex; gap:12px; align-items:stretch; }
+  #table { flex:1; min-width:0; position:relative; min-height:600px;
+    background:radial-gradient(900px 520px at 50% 45%, var(--felt1), var(--felt2));
+    border:6px solid #5b3a21; border-radius:18px; padding:14px;
+    display:flex; flex-direction:column; gap:10px;
+    box-shadow: inset 0 0 70px rgba(0,0,0,.45); }
+
+  .uplabel { font-size:10px; letter-spacing:1.5px; color:#bcd6c5; margin-bottom:4px; text-transform:uppercase; }
+
+  .seatrow { display:flex; justify-content:center; }
+  .sidewrap { flex:1; display:flex; justify-content:space-between; align-items:center; gap:10px; }
+
+  .seat { background:rgba(0,0,0,.30); border:1px solid var(--line); border-radius:10px;
+    padding:8px 10px; min-width:160px; }
+  .seat.active, .youseat.active { outline:2px solid var(--gold); box-shadow:0 0 14px rgba(232,193,90,.45); }
+  .seat .who, .youseat { font-size:14px; margin-bottom:6px; white-space:nowrap; }
+  .youseat { margin-bottom:0; }
+  .badge { font-size:11px; background:var(--gold); color:#3a2c07; border-radius:4px; padding:1px 5px; font-weight:bold; }
+  .badgetag { font-size:10px; background:#b3261e; color:#fff; border-radius:4px; padding:1px 5px; font-weight:bold; }
+  .maker { display:inline-block; font-size:11px; font-weight:bold; background:#fdfaf1; color:#191919;
+    border:2px solid var(--gold); border-radius:10px; padding:0 6px; vertical-align:middle; }
+  .maker i { font-style:normal; font-size:15px; line-height:1; }
+  .maker i.red { color:#b3261e; }
+  .backs { display:flex; gap:3px; flex-wrap:wrap; }
+  .back { width:30px; height:42px; border-radius:4px;
+    background:repeating-linear-gradient(45deg,#31518f 0 5px,#22375f 5px 10px);
+    border:1px solid #0d1830; }
+
+  #center { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); z-index:1;
+    display:grid; grid-template-columns:repeat(3, 96px); grid-template-rows:repeat(3, 84px);
+    gap:6px; justify-content:center; align-content:center; }
+  .slot { border:1px dashed rgba(255,255,255,.20); border-radius:8px;
+    display:flex; align-items:center; justify-content:center; }
+  .slot.n { grid-area:1/2; } .slot.w { grid-area:2/1; } .slot.e { grid-area:2/3; } .slot.s { grid-area:3/2; }
+  .mid { grid-area:2/2; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:4px; font-size:12px; color:#cfe6d6; text-align:center; }
+  .mid .trickno { font-size:13px; color:#fff; }
+  .trumpsign { width:48px; height:48px; border-radius:50%; background:#fdfaf1; border:2px solid var(--gold);
+    display:flex; align-items:center; justify-content:center; font-size:32px; line-height:1; box-shadow:0 2px 6px rgba(0,0,0,.45); }
+  .trumpsign.red { color:#b3261e; } .trumpsign.black { color:#191919; }
+  .slot.win { border:2px solid var(--gold); background:rgba(232,193,90,.12);
+    box-shadow:0 0 14px rgba(232,193,90,.55); }
+  .mid .winname { color:var(--gold); font-weight:bold; font-size:13px; }
+
+  #handrow { display:flex; justify-content:center; align-items:flex-end; gap:8px;
+    min-height:100px; flex-wrap:wrap; }
+
+  .card { width:64px; height:90px; border-radius:7px; background:#fdfaf1; border:1px solid #8a8371;
+    position:relative; box-shadow:0 2px 5px rgba(0,0,0,.5); user-select:none; }
+  .card.sm { width:52px; height:74px; }
+  .card .tl { position:absolute; top:4px; left:5px; font-size:13px; font-weight:bold;
+    line-height:1.05; text-align:center; }
+  .card.sm .tl { font-size:11px; }
+  .card .big { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:30px; }
+  .card.sm .big { font-size:23px; }
+  .card.red { color:#b3261e; } .card.black { color:#191919; }
+  .card.playable { cursor:pointer; transition:transform .08s; }
+  .card.playable:hover { transform:translateY(-8px); box-shadow:0 8px 14px rgba(0,0,0,.55); }
+  .card.dim { opacity:.42; }
+  .seat.out, .youseat.out, #handrow.out { opacity:.4; }
+  .upback { width:52px; height:74px; margin:0 auto; }
+  .card.upcard { outline:2px solid #7fb4ff; }
+
+  #side { width:330px; display:flex; flex-direction:column; gap:10px; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px; }
+  #promptbox { min-height:80px; font-size:15px; line-height:1.45; }
+  #promptbox .pt { color:var(--gold); font-weight:bold; margin-bottom:4px; }
+  .btns { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+  .btn { font-family:inherit; font-size:14px; padding:8px 14px; border-radius:8px; cursor:pointer;
+    background:linear-gradient(#f0d27a,#d9ae3f); border:1px solid #8a6d1d; color:#33270a; font-weight:bold; }
+  .btn:hover { filter:brightness(1.08); }
+  .btn.ghost { background:transparent; color:#e8e2cf; border:1px solid rgba(255,255,255,.35); font-weight:normal; }
+  .btn.big { font-size:16px; padding:10px 22px; }
+  .wait { color:#cfe6d6; font-style:italic; }
+  .dimtxt { color:#9db3a5; font-size:12px; }
+
+  .skillrow { display:flex; align-items:center; justify-content:space-between; gap:10px; font-size:14px; padding:3px 0; }
+  .skillrow.all { border-bottom:1px solid var(--line); padding-bottom:8px; margin-bottom:5px; color:var(--gold); font-weight:bold; }
+  .skillrow select { font-family:inherit; font-size:14px; padding:4px 6px; border-radius:6px; width:120px;
+    background:#1c4f36; color:#f2ede0; border:1px solid rgba(255,255,255,.35); }
+
+  .skillrow.help { color:var(--gold); font-weight:bold; }
+  .skillrow.help label { flex:1; cursor:pointer; }
+  .skillrow.help input { width:20px; height:20px; margin:0; accent-color:var(--gold); cursor:pointer; }
+
+  .helpbox { margin-top:10px; padding-top:9px; border-top:1px solid var(--line); font-size:13.5px; line-height:1.4; }
+  .helpbox .best { background:rgba(232,193,90,.14); border-left:3px solid var(--gold); border-radius:4px; padding:6px 9px; }
+  .helpbox .best b { color:#ffe9b3; }
+  .helpbox .opt { margin-top:6px; padding-left:9px; border-left:3px solid #6d8276; }
+  .helpbox .opt.fine { border-left-color:#7fc79d; }
+  .helpbox .opt b { color:#fff; }
+  .helpbox .opt .red { color:#ff9d94; }
+  .helpbox .tag { font-size:12px; color:#9fd6b7; } .helpbox .weak .tag { color:#c3cec7; }
+  .helpbox .note { margin-top:7px; color:#cfe6d6; font-size:13px; }
+
+  .stats { width:100%; border-collapse:collapse; font-size:14px; margin-top:6px; }
+  .stats td, .stats th { padding:4px 6px; border-bottom:1px solid var(--line); text-align:right; }
+  .stats td:first-child, .stats th:first-child { text-align:left; }
+  #tutorbtn, .statbtn { width:120px; padding:4px 6px; font-size:14px; }
+  #tutorbtn.new { background:linear-gradient(#f0d27a,#d9ae3f); color:#33270a; border-color:#8a6d1d; font-weight:bold; }
+  .modal.tutor { max-width:620px; text-align:left; }
+  .modal.tutor h2 { text-align:center; margin-bottom:2px; }
+  .modal.tutor h3 { color:var(--gold); font-size:16px; margin:16px 0 4px; }
+  .modal.tutor p { margin:4px 0; font-size:14.5px; line-height:1.45; }
+  .modal.tutor .sub { text-align:center; color:#9db3a5; font-size:13px; }
+  .habit { border-left:3px solid var(--gold); padding:2px 0 2px 11px; margin:10px 0; }
+  .habit b { color:#ffe9b3; font-size:15px; }
+  .habit .eg { color:#b9c8bf; font-size:13px; }
+  .good { border-left:3px solid #7fc79d; padding-left:11px; }
+  .tutornote { color:#ffe9b3; font-size:13.5px; margin-top:10px; }
+
+  .coachbox { margin:10px 0 4px; text-align:left; }
+  .coachhead { font-size:13.5px; color:#ffe9b3; margin:0 0 6px; }
+  .coachlist { margin:0; padding-left:18px; font-size:13px; line-height:1.5; }
+  .coachlist li { margin-bottom:6px; }
+  .coachreason { font-size:12px; margin-top:2px; }
+
+  #log { height:200px; overflow-y:auto; font-size:12.5px; line-height:1.5; }
+  #log .ll { padding:1px 0; border-bottom:1px dotted rgba(255,255,255,.07); }
+  #log .sys { color:#9fd6b7; } #log .bid { color:#f2ede0; } #log .play { color:#b9c8bf; }
+  #log .alone { color:var(--gold); font-weight:bold; } #log .score { color:#ffd98a; }
+
+  #overlay { position:fixed; inset:0; background:rgba(4,10,7,.74); display:none;
+    align-items:center; justify-content:center; z-index:50; }
+  .modal { background:#132b1f; border:2px solid var(--gold); border-radius:14px; padding:26px 30px;
+    max-width:480px; max-height:calc(92vh / var(--zoom, 1)); overflow-y:auto; text-align:center; box-shadow:0 12px 40px rgba(0,0,0,.6); }
+  .modal h2 { margin:0 0 12px; color:var(--gold); }
+  .modal p { margin:8px 0; line-height:1.5; }
+  .modal .scoreline { font-size:18px; color:#fff; }
+
+  footer { margin-top:10px; font-size:12px; color:#9db3a5; text-align:center; }
+
+  #tricks { position:absolute; top:12px; left:14px; z-index:2; background:rgba(0,0,0,.30);
+    border:1px solid var(--line); border-radius:10px; padding:7px 12px; font-size:14px; }
+  #tricks .uplabel { margin-bottom:2px; }
+  #tricks .tr { display:flex; align-items:baseline; justify-content:space-between; gap:14px; white-space:nowrap; }
+  #tricks b { font-size:26px; line-height:1.15; color:#fff; }
+  #tricks .t0 { color:#9fd6b7; } #tricks .t1 { color:#f0b9a0; }
+  .narrow { display:none; }
+
+  /* Desktop: the side column never outgrows the table. The log takes what is left. */
+  @media (min-width: 981px) {
+    #table { height:600px; }
+    #side { height:600px; overflow-y:auto; }
+    #promptbox, #skills { flex:none; }
+    #logpanel { flex:1 1 0; min-height:62px; }
+    #log { height:100%; }
+  }
+
+  /* Tablet and phone: the prompt and its buttons sit right under your cards. */
+  @media (max-width: 980px) {
+    main { flex-direction:column; }
+    #side { display:contents; }
+    #promptbox { min-height:0; }
+    header { gap:12px; }
+    header h1 { font-size:19px; letter-spacing:1px; }
+    .meta { gap:10px; }
+    #table { flex:none; min-height:560px; }
+  }
+  @media (max-width: 620px) {
+    #app { padding:6px 6px 16px; }
+    header { gap:2px 12px; padding:3px 10px; margin-bottom:5px; }
+    header h1 { display:none; }
+    .score { gap:7px; font-size:13px; } .score b { font-size:22px; }
+    .meta { gap:10px; font-size:12px; flex:1 1 100%; justify-content:flex-end; } .meta .btn { padding:3px 9px; font-size:12px; }
+    #handinfo { display:none; }
+    main { gap:6px; }
+    #table { min-height:0; padding:8px; border-width:4px; gap:6px; }
+    .wide { display:none; } .narrow { display:inline; }
+    .seat { min-width:0; padding:5px 6px; }
+    .seat .who, .youseat { font-size:12px; white-space:normal; }
+    .seat .who { margin-bottom:4px; }
+    .backs { flex-wrap:nowrap; }
+    .back { width:22px; height:31px; }
+    .back + .back { margin-left:-15px; }
+    .upback { width:42px; height:60px; }
+    .sidewrap { flex:none; height:210px; gap:0; }
+    .sidewrap .seat { width:62px; }
+    #center { position:static; transform:none; grid-template-columns:repeat(3, 58px); grid-template-rows:repeat(3, 65px); }
+    .trumpsign { width:36px; height:36px; font-size:24px; }
+    .mid { font-size:11px; gap:2px; line-height:1.15; } .mid .trickno, .mid .winname { font-size:11.5px; }
+    .card { width:49px; height:70px; } .card .big { font-size:24px; }
+    .card.sm { width:44px; height:62px; } .card.sm .big { font-size:20px; }
+    #handrow { gap:4px; min-height:72px; flex-wrap:nowrap; }
+    #tricks { top:6px; left:8px; padding:4px 8px; font-size:12px; } #tricks b { font-size:20px; } #tricks .tr { gap:8px; }
+    .panel { padding:9px 10px; }
+    #promptbox { font-size:14px; line-height:1.35; }
+    .btn { padding:10px 14px; }
+    .modal { padding:18px 16px; margin:0 8px; }
+  }
+
+  /* Phone held sideways: the table fills the screen and everything else scrolls beside it. */
+  @media (orientation: landscape) and (max-height: 500px) {
+    #app { max-width:none; padding:4px max(6px, env(safe-area-inset-right)) 4px max(6px, env(safe-area-inset-left)); }
+    header { flex-wrap:nowrap; gap:12px; padding:2px 10px; margin-bottom:4px; }
+    header h1, #handinfo, footer { display:none; }
+    .score { font-size:13px; } .score b { font-size:20px; }
+    .meta { font-size:12px; } .meta .btn { padding:2px 9px; font-size:12px; }
+    main { flex-direction:row; gap:6px; height:calc(100vh - 46px);
+      height:calc(100dvh - 46px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+    #table { flex:1.7; min-height:0; height:100%; padding:4px; border-width:3px; gap:2px; justify-content:space-between; }
+    #side { display:flex; flex:1; width:auto; min-width:0; height:100%; overflow-y:auto; gap:6px; }
+    #side .panel { flex:none; padding:7px 9px; }
+    #promptbox { min-height:0; font-size:13px; line-height:1.3; }
+    #log { height:120px; }
+    .wide { display:none; } .narrow { display:inline; }
+    .seat { min-width:0; padding:3px 6px; }
+    .seat .who, .youseat { font-size:11px; }
+    .seat .who { margin-bottom:2px; }
+    .backs { flex-wrap:nowrap; }
+    .back { width:18px; height:25px; } .back + .back { margin-left:-12px; }
+    .upback { width:30px; height:43px; }
+    .sidewrap { flex:none; gap:0; }
+    #center { position:static; transform:none; grid-template-columns:repeat(3, 46px); grid-template-rows:repeat(3, 52px); gap:2px; }
+    .card { width:46px; height:64px; } .card .big { font-size:22px; }
+    .card.sm { width:36px; height:50px; } .card.sm .big { font-size:17px; } .card.sm .tl { font-size:9px; top:2px; left:3px; }
+    .trumpsign { width:28px; height:28px; font-size:19px; }
+    .mid { font-size:9.5px; gap:1px; line-height:1.1; } .mid .trickno, .mid .winname { font-size:9.5px; }
+    #handrow { gap:4px; min-height:66px; flex-wrap:nowrap; }
+    #tricks { top:4px; left:4px; padding:2px 7px; font-size:11px; } #tricks b { font-size:15px; } #tricks .tr { gap:8px; }
+    .btn { padding:8px 11px; }
+    .modal { padding:12px 16px; }
+  }
+
+  /* Touch screens: no double-tap zoom, no cards stuck raised, no zoom on the menus. */
+  body { -webkit-tap-highlight-color:transparent; padding-top:env(safe-area-inset-top); padding-bottom:env(safe-area-inset-bottom); }
+  button, select, input, .card { touch-action:manipulation; }
+  @media (hover: none) { .card.playable:hover { transform:none; box-shadow:0 2px 5px rgba(0,0,0,.5); } }
+  @media (pointer: coarse) { .skillrow select { font-size:16px; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>JUST EUCHRE</h1>
+    <div class="score">
+      <span class="team0">You &amp; North&ensp;<b id="sc0">0</b></span>
+      <span>&mdash;</span>
+      <span class="team1"><b id="sc1">0</b>&ensp;West &amp; East</span>
+    </div>
+    <div class="meta">
+      <span id="handinfo"></span>
+      <span id="trumpinfo" class="trump"></span>
+      <button class="btn ghost" onclick="ui.restart()">Restart</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="table">
+      <div id="tricks"></div>
+      <div class="seatrow" id="seat-north"></div>
+      <div class="sidewrap">
+        <div id="seat-west"></div>
+        <div id="center"></div>
+        <div id="seat-east"></div>
+      </div>
+      <div class="seatrow" id="seat-south"></div>
+      <div id="handrow"></div>
+    </section>
+
+    <aside id="side">
+      <div class="panel" id="promptbox"></div>
+      <div class="panel" id="skills">
+        <div class="skillrow help"><label for="helpbox">Beginner help</label><input type="checkbox" id="helpbox"></div>
+        <div class="skillrow help"><label for="stickbox">Stick the dealer</label><input type="checkbox" id="stickbox" title="If everyone passes twice, the dealer must name trump. Starts with the next deal."></div>
+        <div class="skillrow"><label for="speed">Speed</label><select id="speed"><option value="1.8">Slow</option><option value="1">Normal</option><option value="0.45">Fast</option></select></div>
+        <div class="skillrow"><span>Record</span><button class="btn ghost statbtn" onclick="ui.stats()">Show</button></div>
+        <div class="skillrow"><span id="tutorlabel">Tutor</span><button class="btn ghost" id="tutorbtn" onclick="ui.tutor()">Report</button></div>
+        <div class="skillrow all"><label for="skall">Skill, all players</label><select id="skall"></select></div>
+        <div class="skillrow"><label for="sk1">West</label><select id="sk1"></select></div>
+        <div class="skillrow"><label for="sk2">North (partner)</label><select id="sk2"></select></div>
+        <div class="skillrow"><label for="sk3">East</label><select id="sk3"></select></div>
+      </div>
+      <div class="panel" id="logpanel"><div id="log"></div></div>
+    </aside>
+  </main>
+
+  <footer>You (South) &amp; North vs West &amp; East &middot; first to 10 points &middot;
+    bowers are the jack of trump and the jack of the same-colored suit.</footer>
+</div>
+
+<div id="overlay"></div>
+
+<script src="engine.js"></script>
+<script src="tutor.js"></script>
+<script>
+'use strict';
+const E = window.Euchre;
+
+let game = null;
+let log = [];
+let handOverInfo = null;
+let trumpBy = null;
+let trumpHow = '';      /* 'ORDERED' (round one) or 'CALLED' (round two) */
+let stepTimer = null;   /* pending animated-step timer */
+let stepEvents = [];    /* events emitted by the current step / human action */
+let holdTrick = null;   /* completed trick kept visible at trick end */
+let replaying = false;  /* dealing the same hand again */
+let replayed = false;   /* this hand is a replay: keep it out of the record */
+let gameCounted = false;/* this game's result is already in the record */
+let gameLevel = null;   /* level name for the record: 'Mixed' once they differ */
+let statsOpen = false, statsClear = false;
+let speed = 1;          /* multiplies every animation delay */
+let askRestart = false; /* the Restart question is open */
+let holdEnd = false;    /* fifth trick still on show: keep the results box back */
+
+/* ------------------------------ event log ------------------------------ */
+
+function add(text, cls) { log.push({ text, cls: cls || '' }); }
+
+function onEvent(e) {
+  const d = e.data || {};
+  const N = i => E.SEAT_NAMES[i];
+  /* "You pass" but "West passes" */
+  const V = (i, you, other) => `${i === 0 ? 'You' : N(i)} ${i === 0 ? you : other}`;
+  stepEvents.push(e);
+  /* The log never names a card. Remembering what was played is the player's job. */
+  switch (e.type) {
+    case 'deal':
+      log = []; handOverInfo = null; trumpBy = null;
+      holdTrick = null; holdEnd = false; stepEvents = [];
+      tutorHand = replaying ? null : []; tutorSaid = '';   /* seen cards aren't judged */
+      replayed = replaying;
+      if (d.handNo === 1 && !replaying) { gameCounted = false; gameLevel = null; }
+      add(`Hand ${d.handNo}: ${V(d.dealer, 'deal', 'deals')}.`, 'sys');
+      break;
+    case 'bid':
+      if (d.action === 'order') {
+        trumpBy = d.seat; trumpHow = 'ORDERED';
+        add(d.seat === e.game.dealer
+          ? `${V(d.seat, 'pick', 'picks')} it up. ${E.SUIT_NAME[d.suit]} are trump.`
+          : `${V(d.seat, 'order', 'orders')} it up. ${E.SUIT_NAME[d.suit]} are trump.`, 'bid');
+      } else if (d.action === 'name') {
+        trumpBy = d.seat; trumpHow = 'CALLED';
+        add(`${V(d.seat, 'name', 'names')} ${E.SUIT_NAME[d.suit]} as trump.`, 'bid');
+      } else add(`${V(d.seat, 'pass', 'passes')}.`, 'bid');
+      break;
+    case 'round2': add('Everyone passed, so the turn-up is turned down. Round two: name any other suit.', 'sys'); break;
+    case 'takeup': add(`${V(d.seat, 'take', 'takes')} the turn-up into ${d.seat === 0 ? 'your' : 'the'} hand.`, 'bid'); break;
+    case 'discard': add(`${V(d.seat, 'discard', 'discards')} one card face down.`, 'bid'); break;
+    case 'alone': add(`${V(d.seat, 'are', 'is')} going ALONE!`, 'alone'); break;
+    case 'playBegin': add(`${V(d.leader, 'lead', 'leads')} the first trick.`, 'sys'); break;
+    case 'trickEnd':
+      /* The engine clears trickPlays right after this event returns, so
+         snapshot the played cards here while they are still on the table. */
+      holdTrick = {
+        plays: e.game.trickPlays.map(p => ({ seat: p.seat, card: p.card })),
+        winner: d.winner, trickNo: d.trickNo,
+      };
+      if (d.trickNo >= 5) holdEnd = true;
+      add(`Trick ${d.trickNo}: ${V(d.winner, 'win', 'wins')} (${d.tricks[0]}–${d.tricks[1]}).`, 'sys');
+      break;
+    case 'handOver': handOverInfo = d; countHand(d); setTimeout(() => { tutorHandDone(); renderTutorRow(); if (!holdEnd) renderOverlay(); }, 60); add(d.summary, 'score'); break;
+    case 'throwin': add('Everyone passed twice. The hand is thrown in.', 'sys'); break;
+  }
+}
+
+/* ------------------------------ state helpers ------------------------------ */
+
+function isTerminal() {
+  return game && (game.phase === 'handOver' || game.phase === 'gameOver' || game.phase === 'throwin');
+}
+
+function currentActor() {
+  if (!game) return null;
+  if (game.pendingHuman) return game.pendingHuman.seat;
+  if (isTerminal()) return null;
+  const ph = game.phase;
+  if (ph === 'bid1' || ph === 'bid2') {
+    return game.bidIdx < game.bidQueue.length ? game.bidQueue[game.bidIdx] : null;
+  }
+  if (ph === 'discard') return game.dealer;
+  if (ph === 'alone') return game.maker;
+  if (ph === 'play') return game.curSeat;
+  return null;
+}
+
+/* Animated stepper: the engine's synchronous AI cascade (runAI) is disabled
+   at boot (see below), so this timer chain advances the game ONE action at a
+   time — each bid, alone-decision, discard and card play gets its
+   own render, and a finished trick stays on the table for a beat with the
+   winner's slot highlighted. */
+const DELAYS = { bid: 350, play: 420, hold: 1500, end: 2200, last: 600, resume: 300, boot: 600 };
+
+function schedule(ms) {
+  if (stepTimer) clearTimeout(stepTimer);
+  stepTimer = setTimeout(() => { stepTimer = null; advance(); }, ms * speed);
+}
+
+/* Leave the fifth trick on the table for a beat, then show the results box. */
+function finishHand() {
+  if (stepTimer) clearTimeout(stepTimer);
+  stepTimer = setTimeout(() => { stepTimer = null; holdEnd = false; render(); }, DELAYS.end * speed);
+}
+
+/* With one card left there is nothing to decide, so play it for the player. */
+function onLastCard() {
+  const p = game.pendingHuman;
+  return !!p && p.type === 'play' && game.hands[0].length === 1;
+}
+function playLastCard() {
+  if (!onLastCard()) return;
+  if (stepTimer) clearTimeout(stepTimer);
+  stepTimer = setTimeout(() => {
+    stepTimer = null;
+    if (onLastCard()) ui.card(E.cardId(game.hands[0][0]));
+  }, DELAYS.last * speed);
+}
+
+function advance() {
+  if (!game) return;
+  if (game.pendingHuman || isTerminal()) { render(); playLastCard(); return; }
+  stepEvents = [];
+  game.step();
+  const ended = stepEvents.some(ev => ev.type === 'trickEnd');
+  if (!ended) holdTrick = null;  /* stepping on clears the previously held trick */
+  render();
+  if (isTerminal()) { if (holdEnd) finishHand(); return; }
+  if (game.pendingHuman) { playLastCard(); return; }
+  const played = stepEvents.some(ev => ev.type === 'play');
+  schedule(ended ? DELAYS.hold : (played ? DELAYS.play : DELAYS.bid));
+}
+
+/* Run one human engine call inside the stepper: the engine's own runAI()
+   cascade is stubbed out, so the action resolves and control returns to the
+   timer chain (or stops at the next human decision). */
+function humanAct(fn) {
+  if (!game) return;
+  if (stepTimer) { clearTimeout(stepTimer); stepTimer = null; }
+  stepEvents = [];
+  try { fn(); } catch (err) { /* illegal action — ignore */ }
+  const ended = stepEvents.some(ev => ev.type === 'trickEnd');
+  if (!ended) holdTrick = null;
+  render();
+  if (isTerminal()) { if (holdEnd) finishHand(); return; }
+  if (game.pendingHuman) { playLastCard(); return; }
+  schedule(ended ? DELAYS.hold : DELAYS.resume);
+}
+
+/* ------------------------------ rendering ------------------------------ */
+
+function cardInner(c) {
+  const sym = E.SUIT_SYMBOL[c.s];
+  return `<div class="tl">${E.RANK_LABEL[c.r]}<br>${sym}</div><div class="big">${sym}</div>`;
+}
+
+function cardHtml(c, small, extra) {
+  const col = E.isRedSuit(c.s) ? 'red' : 'black';
+  return `<div class="card ${col}${small ? ' sm' : ''}${extra ? ' ' + extra : ''}">${cardInner(c)}</div>`;
+}
+
+function renderHeader() {
+  document.getElementById('sc0').textContent = game.scores[0];
+  document.getElementById('sc1').textContent = game.scores[1];
+  document.getElementById('handinfo').textContent =
+    `Hand ${game.handNo} · First to ${game.target || E.TARGET_SCORE}`;
+  const ti = document.getElementById('trumpinfo');
+  if (game.trump) {
+    const sym = E.SUIT_SYMBOL[game.trump];
+    const col = (game.trump === 'H' || game.trump === 'D') ? 'red' : 'blk';
+    const who = trumpBy != null ? ` <span class="dimtxt">(${E.SEAT_SHORT[trumpBy]})</span>` : '';
+    ti.innerHTML = `Trump: <span class="suitcol ${col}">${sym}</span> ${E.SUIT_NAME[game.trump]}${who}`;
+  } else {
+    ti.innerHTML = '';
+  }
+}
+
+/* The lone player's partner takes no part in the hand. */
+function sitsOut(seat) { return game.loner != null && (game.loner + 2) % 4 === seat; }
+
+/* Marks the player who made trump, for the rest of the hand. */
+function makerTag(seat) {
+  if (!game.trump || trumpBy !== seat) return '';
+  const red = E.isRedSuit(game.trump) ? ' class="red"' : '';
+  const label = `${trumpHow === 'ORDERED' ? 'Ordered up' : 'Called'} ${E.SUIT_NAME[game.trump]}`;
+  return ` <span class="maker" title="${label}" aria-label="${label}"><i${red}>${E.SUIT_SYMBOL[game.trump]}</i><span class="wide"> ${trumpHow}</span></span>`;
+}
+
+function seatHtml(seat) {
+  const active = currentActor() === seat && !isTerminal();
+  const n = game.hands[seat].length;
+  const dealer = game.dealer === seat ? ' <span class="badge">D</span>' : '';
+  const out = sitsOut(seat);
+  const lonerTag = out ? ' <span class="dimtxt">sitting out</span>' : game.loner === seat ? ' <span class="badgetag">ALONE</span>' : '';
+  const backs = Array.from({ length: n }, () => '<div class="back"></div>').join('');
+  return `<div class="seat${active ? ' active' : ''}${out ? ' out' : ''}">
+    <div class="who">${seat === 2 ? 'North<span class="wide"> (partner)</span>' : E.SEAT_NAMES[seat]}${dealer}${makerTag(seat)}${lonerTag}</div>
+    <div class="backs">${backs}</div>
+  </div>`;
+}
+
+function southLabel() {
+  const active = currentActor() === 0 && !isTerminal();
+  const dealer = game.dealer === 0 ? ' <span class="badge">D</span>' : '';
+  const out = sitsOut(0);
+  const lonerTag = out ? ' <span class="dimtxt">sitting out</span>' : game.loner === 0 ? ' <span class="badgetag">ALONE</span>' : '';
+  return `<div class="youseat${active ? ' active' : ''}${out ? ' out' : ''}"><b>${E.SEAT_NAMES[0]}</b>${dealer}${makerTag(0)}${lonerTag}</div>`;
+}
+
+function renderCenter() {
+  /* While a trick is held at trick end, show its cards (the engine has
+     already cleared trickPlays) with the winning slot highlighted. */
+  const held = holdTrick;
+  const plays = held ? held.plays : game.trickPlays;
+  const bySeat = {};
+  for (const p of plays) bySeat[p.seat] = p.card;
+  const pos = { 2: 'n', 1: 'w', 3: 'e', 0: 's' };
+  let html = '';
+  for (const seat of [2, 1, 3, 0]) {
+    const c = bySeat[seat];
+    const win = held && held.winner === seat ? ' win' : '';
+    html += `<div class="slot ${pos[seat]}${win}">${c ? cardHtml(c, true) : ''}</div>`;
+  }
+  /* Middle of the table: the turn-up while bidding, then the trump suit. */
+  let mid = '';
+  if (game.trump) {
+    const caption = held
+      ? `<span class="winname">${['You win', 'West wins', 'North wins', 'East wins'][held.winner]}</span>`
+      : game.phase === 'play' ? `<span class="trickno">Trick ${Math.min(game.trickNo + 1, 5)} of 5</span>` : '';
+    mid = `<div class="trumpsign ${E.isRedSuit(game.trump) ? 'red' : 'black'}" role="img"
+      aria-label="Trump: ${E.SUIT_NAME[game.trump]}" title="Trump: ${E.SUIT_NAME[game.trump]}">${E.SUIT_SYMBOL[game.trump]}</div>${caption}`;
+  } else if (game.upState === 'up') {
+    mid = cardHtml(game.upCard, true, 'upcard');
+  } else {
+    mid = '<div class="back upback" title="Turned down"></div>';
+  }
+  html += `<div class="mid">${mid}</div>`;
+  document.getElementById('center').innerHTML = html;
+}
+
+/* Tricks taken this hand, by side. */
+function renderTricks() {
+  const el = document.getElementById('tricks');
+  const show = game.phase === 'play' || (isTerminal() && game.phase !== 'throwin');
+  el.style.display = show ? '' : 'none';
+  el.innerHTML = `<div class="uplabel">Tricks</div>
+    <div class="tr t0"><span><span class="wide">You &amp; North</span><span class="narrow">Us</span></span><b>${game.tricks[0]}</b></div>
+    <div class="tr t1"><span><span class="wide">West &amp; East</span><span class="narrow">Them</span></span><b>${game.tricks[1]}</b></div>`;
+}
+
+function renderHand() {
+  const ph = game.pendingHuman;
+  const myDiscard = ph && ph.type === 'discard';
+  const myPlay = ph && ph.type === 'play';
+  let legal = null;
+  if (myPlay) {
+    const ledEff = game.trickPlays.length ? E.effSuit(game.trickPlays[0].card, game.trump) : null;
+    legal = new Set(E.legalCards(game.hands[0], ledEff, game.trump).map(E.cardId));
+  }
+  const hand = E.sortHand(game.hands[0], game.trump);
+  document.getElementById('handrow').className = sitsOut(0) ? 'out' : '';
+  document.getElementById('handrow').innerHTML = hand.map(c => {
+    const id = E.cardId(c);
+    let cls = 'card ' + (E.isRedSuit(c.s) ? 'red' : 'black');
+    if (myDiscard) cls += ' playable';
+    else if (myPlay) cls += legal.has(id) ? ' playable' : ' dim';
+    return `<div class="${cls}" onclick="ui.card('${id}')">${cardInner(c)}</div>`;
+  }).join('');
+}
+
+/* Beginner help: the suggested choice, then every other legal card and why. */
+function helpHtml() {
+  const x = game.explain();
+  if (!x) return '';
+  const cards = list => list.map(c => `<span class="${E.isRedSuit(c.s) ? 'red' : ''}">${E.cardLabel(c)}</span>`).join(' ');
+  const opts = x.options.map(o => `<div class="opt ${o.verdict}"><b>${cards(o.cards)}</b>
+    <span class="tag">${o.verdict === 'fine' ? 'OK' : 'weaker'}</span> ${o.why}</div>`).join('');
+  return `<div class="helpbox"><div class="best"><b>${x.suggest}.</b> ${x.reason}${x.also ? ' ' + x.also : ''}</div>
+    ${x.note ? `<div class="note">${x.note}</div>` : ''}${opts}</div>`;
+}
+
+function renderPrompt() {
+  const box = document.getElementById('promptbox');
+  const ph = game.pendingHuman;
+  let html = '';
+  if (ph) {
+    switch (ph.type) {
+      case 'bid1': {
+        const sym = E.SUIT_SYMBOL[game.upCard.s];
+        const mine = game.dealer === 0;
+        const whose = mine ? 'You deal, so you would pick it up and discard one card.'
+          : `${E.SEAT_NAMES[game.dealer]} deals and must pick it up if you order it.`;
+        html = `<div class="pt">Your bid, round 1</div>
+          The turn-up is the ${E.cardName(game.upCard)}. ${whose}
+          <div class="btns">
+            <button class="btn" onclick="ui.act('order')">${mine ? 'Pick it up' : 'Order it up'} ${sym}</button>
+            <button class="btn ghost" onclick="ui.act('pass')">Pass</button>
+          </div>`;
+        break;
+      }
+      case 'bid2': {
+        const btns = E.SUITS.filter(s => s !== game.upCard.s)
+          .map(s => `<button class="btn" onclick="ui.name('${s}')">${E.SUIT_NAME[s]} ${E.SUIT_SYMBOL[s]}</button>`).join('');
+        const stuck = game.stick && game.dealer === 0;
+        html = `<div class="pt">Your bid, round 2</div>
+          ${stuck ? 'You deal and everyone passed, so you must name trump' : 'Name trump'} (any suit except the turn-up ${E.SUIT_SYMBOL[game.upCard.s]})${stuck ? '.' : ', or pass.'}
+          <div class="btns">${btns}${stuck ? '' : '<button class="btn ghost" onclick="ui.name(null)">Pass</button>'}</div>`;
+        break;
+      }
+      case 'discard':
+        html = `<div class="pt">Discard</div>You picked up the ${E.cardName(game.upCard)}. Click one of your six cards to discard it face down.`;
+        break;
+      case 'alone':
+        html = `<div class="pt">Play alone?</div>
+          You called ${E.SUIT_NAME[game.trump]}. Going alone, your partner sits out.
+          All 5 tricks score 4 points and 3 or 4 tricks score 1. Fewer than 3 gives the opponents 2.
+          <div class="btns">
+            <button class="btn" onclick="ui.act('alone')">Play alone</button>
+            <button class="btn ghost" onclick="ui.act('pass')">Play with partner</button>
+          </div>`;
+        break;
+      case 'play': {
+        const led = game.trickPlays.length ? E.effSuit(game.trickPlays[0].card, game.trump) : null;
+        if (onLastCard()) html = '<div class="wait">Playing your last card&hellip;</div>';
+        else if (!led) html = `<div class="pt">Your lead</div>Play any card.`;
+        else {
+          const nm = led === 'T' ? 'trump' : E.SUIT_NAME[led];
+          html = `<div class="pt">Play a card</div>You must follow ${nm} if you have it. The cards you can play are bright.`;
+        }
+        break;
+      }
+    }
+    if (helpOn && !onLastCard()) html += helpHtml();
+  } else if (isTerminal() && holdEnd) {
+    html = '<div class="wait">Last trick&hellip;</div>';
+  } else if (game.phase === 'handOver') {
+    html = `<div class="pt">Hand ${game.handNo} complete</div>${handOverInfo ? handOverInfo.summary : ''}`;
+  } else if (game.phase === 'gameOver') {
+    html = `<div class="pt">Game over</div>`;
+  } else if (game.phase === 'throwin') {
+    html = `<div class="pt">Hand thrown in</div>All four players passed in both bidding rounds.`;
+  } else {
+    const a = currentActor();
+    html = a == null ? '' : `<div class="wait">${a === 0 ? 'Your turn' : E.SEAT_NAMES[a] + ' is deciding'}&hellip;</div>`;
+  }
+  box.innerHTML = html;
+}
+
+/* End-of-hand coaching: describe how the human deviated from the coach's recommendation. */
+
+function cardNameFromId(id) {
+  return E.cardName({ s: id[0], r: parseInt(id.slice(1), 10) });
+}
+
+function describeChosen(h) {
+  const c = h.chosen;
+  switch (h.type) {
+    case 'bid1':    return c === 'order' ? 'ordered it up' : 'passed';
+    case 'bid2':    return c === 'pass' ? 'passed' : `named ${E.SUIT_NAME[c]}`;
+    case 'alone':   return c === 'alone' ? 'went alone' : 'kept your partner in';
+    case 'discard': return `discarded the ${cardNameFromId(c)}`;
+    case 'lead':    return `led the ${cardNameFromId(c)}`;
+    case 'follow':  return `played the ${cardNameFromId(c)}`;
+    default:        return 'made a different choice';
+  }
+}
+
+function describeRecommended(h) {
+  const a = h.action;
+  if (h.type === 'alone') return a === 'alone' ? 'go alone' : 'keep your partner in';
+  if (a && typeof a === 'object') {
+    const nm = E.cardName(a);
+    if (h.type === 'discard') return `discard the ${nm}`;
+    if (h.type === 'lead')    return `lead the ${nm}`;
+    return `play the ${nm}`;
+  }
+  switch (a) {
+    case 'order':    return 'order it up';
+    case 'name':     return `name ${E.SUIT_NAME[h.suit]}`;
+    case 'pass':     return 'pass';
+    case 'alone':    return 'go alone';
+    default:         return 'make a different choice';
+  }
+}
+
+function coachFeedbackHtml(hints) {
+  if (!hints || !hints.length) return '';
+  const n = hints.length;
+  let items = '';
+  for (let i = 0; i < n; i++) {
+    const h = hints[i];
+    const reasonHtml = h.reason ? ` <div class="coachreason dimtxt">${h.reason}</div>` : '';
+    items += `<li><span class="dimtxt">${h.detail}:</span> you ${describeChosen(h)}; the coach would ${describeRecommended(h)}.${reasonHtml}</li>`;
+  }
+  return `<div class="coachbox">
+    <p class="coachhead">Coach: ${n} play${n > 1 ? 's' : ''} to improve</p>
+    <ul class="coachlist">${items}</ul>
+  </div>`;
+}
+
+function tutorNoteHtml() {
+  if (!tutorSaid) return '';
+  return `<p class="tutornote">${tutorSaid}${tutorNew ? ' <button class="btn ghost" onclick="ui.tutor()">See it</button>' : ''}</p>`;
+}
+
+function renderLog() {
+  const el = document.getElementById('log');
+  el.innerHTML = log.map(l => `<div class="ll ${l.cls}">${l.text}</div>`).join('');
+  el.scrollTop = el.scrollHeight;
+}
+
+function renderOverlay() {
+  const ov = document.getElementById('overlay');
+  const target = game.target || E.TARGET_SCORE;
+  let html = '';
+  if (tutorOpen) {
+    html = tutorHtml();
+  } else if (statsOpen) {
+    html = statsHtml();
+  } else if (askRestart) {
+    html = `<div class="modal">
+      <h2>Start a new game?</h2>
+      <p>The current score will be erased.</p>
+      <div class="btns" style="justify-content:center">
+        <button class="btn big" id="restartyes" onclick="ui.restartYes()">New game</button>
+        <button class="btn big ghost" onclick="ui.restartNo()">Keep playing</button>
+      </div>
+    </div>`;
+  } else if (holdEnd) {
+    html = '';                       /* let the fifth trick be seen first */
+  } else if (game.phase === 'gameOver') {
+    const youWin = game.scores[0] >= target;
+    html = `<div class="modal">
+      <h2>${youWin ? 'You &amp; North win the game!' : 'West &amp; East win the game.'}</h2>
+      <p class="scoreline">Final score: ${game.scores[0]} &ndash; ${game.scores[1]}</p>
+      ${handOverInfo ? `<p>${handOverInfo.summary}</p>${coachFeedbackHtml(handOverInfo.hints)}${tutorNoteHtml()}` : ''}
+      <div class="btns" style="justify-content:center">
+        <button class="btn big" onclick="ui.newGame()">New game</button>
+        <button class="btn big ghost" onclick="ui.replay()">Replay hand</button>
+      </div>
+    </div>`;
+  } else if (game.phase === 'handOver' && handOverInfo) {
+    const h = handOverInfo;
+    html = `<div class="modal">
+      <h2>Hand ${game.handNo} complete</h2>
+      <p>${h.summary}</p>
+      <p class="scoreline">You &amp; North ${h.scores[0]} &ndash; ${h.scores[1]} West &amp; East</p>
+      ${coachFeedbackHtml(h.hints)}${tutorNoteHtml()}
+      <div class="btns" style="justify-content:center">
+        <button class="btn big" onclick="ui.next()">Next hand ▸</button>
+        <button class="btn big ghost" onclick="ui.replay()">Replay hand</button>
+      </div>
+    </div>`;
+  } else if (game.phase === 'throwin') {
+    html = `<div class="modal">
+      <h2>Hand thrown in</h2>
+      <p>Everyone passed twice, so nobody made trump. The deal moves to the left.</p>
+      <div class="btns" style="justify-content:center">
+        <button class="btn big" onclick="ui.redeal()">Next deal ▸</button>
+        <button class="btn big ghost" onclick="ui.replay()">Replay hand</button>
+      </div>
+    </div>`;
+  }
+  ov.innerHTML = html;
+  ov.style.display = html ? 'flex' : 'none';
+}
+
+function render() {
+  if (!game) return;
+  renderHeader();
+  document.getElementById('seat-north').innerHTML = seatHtml(2);
+  document.getElementById('seat-west').innerHTML = seatHtml(1);
+  document.getElementById('seat-east').innerHTML = seatHtml(3);
+  document.getElementById('seat-south').innerHTML = southLabel();
+  renderCenter();
+  renderTricks();
+  renderHand();
+  renderPrompt();
+  renderTutorRow();
+  renderLog();
+  renderOverlay();
+  saveGame();
+}
+
+/* ------------------------------ record ------------------------------ */
+
+let stats = {};
+try {
+  const old = JSON.parse(localStorage.getItem('euchre-stats'));
+  if (old && typeof old === 'object') stats = old;
+} catch (err) { /* no record yet */ }
+function saveStats() {
+  try { localStorage.setItem('euchre-stats', JSON.stringify(stats)); } catch (err) { /* kept for this visit only */ }
+}
+function levelName() {
+  if (skill[1] !== skill[2] || skill[2] !== skill[3]) return 'Mixed';
+  return E.LEVELS.find(l => l.id === skill[1]).name;
+}
+function noteLevel() {
+  const now = levelName();
+  gameLevel = gameLevel == null || gameLevel === now ? now : 'Mixed';
+}
+/* A hand counts the first time it is played. A game counts the first time it ends. */
+function countHand(d) {
+  noteLevel();
+  const r = stats[gameLevel] || (stats[gameLevel] = { won: 0, lost: 0, hands: 0, euchred: 0, gotEuchred: 0, lone: 0, loneMade: 0, loneAll: 0 });
+  if (!replayed) {
+    r.hands++;
+    if (d.scoringTeam !== d.makers) { if (d.makers === 1) r.euchred++; else r.gotEuchred++; }
+    if (d.loner === 0) {
+      r.lone++;
+      if (d.scoringTeam === 0) { r.loneMade++; if (d.tricks[0] === 5) r.loneAll++; }
+    }
+  }
+  if (d.gameOver && !gameCounted) {
+    gameCounted = true;
+    if (d.scoringTeam === 0) r.won++; else r.lost++;
+  }
+  saveStats();
+}
+function statsHtml() {
+  if (statsClear) return `<div class="modal"><h2>Erase your record?</h2>
+    <div class="btns" style="justify-content:center"><button class="btn big" onclick="ui.statsErase()">Erase</button>
+    <button class="btn big ghost" onclick="ui.statsAsk()">Keep it</button></div></div>`;
+  const names = E.LEVELS.map(l => l.name).concat('Mixed').filter(n => stats[n]);
+  const row = (label, f) => `<tr><td>${label}</td>${names.map(n => `<td>${f(stats[n])}</td>`).join('')}</tr>`;
+  const table = names.length ? `<table class="stats"><tr><th></th>${names.map(n => `<th>${n}</th>`).join('')}</tr>
+    ${row('Games won', r => r.won)}${row('Games lost', r => r.lost)}${row('Hands played', r => r.hands)}
+    ${row('You euchred them', r => r.euchred)}${row('You got euchred', r => r.gotEuchred)}
+    ${row('Your lone hands made', r => `${r.loneMade} of ${r.lone}`)}${row('Lone, all 5 tricks', r => r.loneAll)}</table>`
+    : '<p>Nothing yet. Finish a hand and it shows up here.</p>';
+  return `<div class="modal"><h2>Your record</h2><p class="dimtxt">By the computer players' skill level. Replayed hands aren't counted.</p>${table}
+    <div class="btns" style="justify-content:center"><button class="btn big" onclick="ui.statsClose()">Close</button>
+    ${names.length ? '<button class="btn ghost" onclick="ui.statsAsk()">Start over</button>' : ''}</div></div>`;
+}
+
+/* ------------------------------ saved game ------------------------------ */
+
+/* Saved after every screen update, so a reload picks up where you left off. */
+function saveGame() {
+  try {
+    localStorage.setItem('euchre-game', JSON.stringify({ v: 1, game: game.snapshot(), log, handOverInfo,
+      trumpBy, trumpHow, replayed, gameCounted, gameLevel }));
+  } catch (err) { /* not saved */ }
+}
+function loadGame() {
+  let fresh = null;
+  try {
+    const s = JSON.parse(localStorage.getItem('euchre-game'));
+    if (!s || s.v !== 1 || !Array.isArray(s.game.hands)) return;
+    fresh = game.snapshot();
+    game.restore(s.game);
+    log = s.log; handOverInfo = s.handOverInfo; trumpBy = s.trumpBy; trumpHow = s.trumpHow;
+    replayed = s.replayed; gameCounted = s.gameCounted; gameLevel = s.gameLevel;
+    tutorHand = null;   /* the start of this hand wasn't kept, so don't judge it */
+    render();
+  } catch (err) {       /* damaged save: play the fresh deal instead */
+    if (fresh) game.restore(fresh);
+  }
+}
+
+/* ------------------------------ player controls ------------------------------ */
+
+/* ------------------------------ tutor ------------------------------ */
+
+/* Watches your decisions and reports on them over time. The record stays in
+   this browser. Hands played with Beginner help on are not counted. */
+const Tutor = window.EuchreTutor || null;
+let tutor = Tutor ? Tutor.blank() : null;
+let tutorHand = null;      /* this hand's decisions so far, or null if not counted */
+let tutorQueue = [];
+let tutorOpen = false, tutorClear = false, tutorNew = false;
+let tutorSaid = '';        /* remark for the results box */
+try {
+  const old = JSON.parse(localStorage.getItem('euchre-tutor'));
+  if (Tutor && old && old.v === 1 && Array.isArray(old.hands) && old.last) { tutor = old; tutorNew = Tutor.due(tutor); }
+} catch (err) { /* no record yet */ }
+
+function saveTutor() {
+  try { localStorage.setItem('euchre-tutor', JSON.stringify(tutor)); } catch (err) { /* kept for this visit only */ }
+}
+/* Note the situation, let the choice happen, and judge it when the page is idle. */
+function watch(choice) {
+  if (!Tutor || !tutorHand) return;
+  if (helpOn) { tutorHand = null; return; }
+  const v = Tutor.look(game);
+  if (!v || (v.type === 'play' && v.hand.length === 1)) return;
+  const into = tutorHand;
+  tutorQueue.push(() => { into.push(Tutor.judge(v, choice)); });
+  setTimeout(runTutor, 30);
+}
+function runTutor(all) {
+  do { const job = tutorQueue.shift(); if (!job) break; try { job(); } catch (err) { console.error(err); } } while (all === true);
+}
+function tutorHandDone() {
+  if (!Tutor || !tutorHand) return;
+  runTutor(true);
+  const made = tutorHand.find(j => j.habit);
+  Tutor.addHand(tutor, tutorHand);
+  tutorHand = null;
+  tutorSaid = '';
+  if (Tutor.due(tutor) && !tutorNew) { tutorNew = true; tutorSaid = 'Your tutor has a new report for you.'; }
+  else if (made && Tutor.ready(tutor)) {
+    const h = Tutor.report(tutor).habits.find(x => x.key === made.habit);
+    if (h) tutorSaid = `Tutor: that habit again: ${h.title.toLowerCase()}. That makes ${h.times} times.`;
+  }
+  saveTutor();
+}
+function renderTutorRow() {
+  const b = document.getElementById('tutorbtn'), l = document.getElementById('tutorlabel');
+  if (!Tutor) { b.parentElement.style.display = 'none'; return; }
+  const ready = Tutor.ready(tutor);
+  l.textContent = helpOn ? 'Tutor (paused by help)' : 'Tutor';
+  b.textContent = ready ? (tutorNew ? 'New report' : 'Report') : `${tutor.total} of ${Tutor.FIRST_REPORT} hands`;
+  b.className = 'btn ghost' + (tutorNew ? ' new' : '');
+}
+function tutorHtml() {
+  const close = `<div class="btns" style="justify-content:center">
+    <button class="btn big" onclick="ui.tutorClose()">Close</button>
+    ${tutor.total ? '<button class="btn ghost" onclick="ui.tutorAsk()">Start over</button>' : ''}</div>`;
+  if (tutorClear) return `<div class="modal"><h2>Erase the tutor's record?</h2>
+    <p>It will forget the ${tutor.total} hands it has seen and start watching again.</p>
+    <div class="btns" style="justify-content:center"><button class="btn big" onclick="ui.tutorErase()">Erase</button>
+    <button class="btn big ghost" onclick="ui.tutorAsk()">Keep it</button></div></div>`;
+  if (!Tutor.ready(tutor)) {
+    const left = Tutor.FIRST_REPORT - tutor.total;
+    return `<div class="modal tutor"><h2>Your tutor</h2>
+      <p>The tutor is watching how you bid and play. Your first report comes after ${left} more hand${left === 1 ? '' : 's'}.</p>
+      <p>It looks at your decisions, not your results, so bad cards don't count against you. It covers your bidding style, the mistakes you repeat, and what you do well.</p>
+      <p>Hands played with Beginner help on aren't counted. The record stays in this browser.</p>${close}</div>`;
+  }
+  const r = Tutor.report(tutor), b = r.bidding, a = r.loner;
+  const ten = x => (x * 10).toFixed(1);
+  const times = n => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`);
+  const word = { aggressive: 'Aggressive', cautious: 'Cautious', balanced: 'Balanced' }[b.style];
+  const why = b.style === 'aggressive' ? `You call on hands Expert would pass (${times(b.extra)}).`
+    : b.style === 'cautious' ? `You passed hands Expert would call (${times(b.missed)}).` : b.extra + b.missed >= 4 && b.extra + b.missed > 0.3 * b.would ? 'You call about the right number of hands, but not always the right ones.'
+        : 'You call about as often as you should.';
+  const lone = { bold: 'You go alone too freely.', shy: 'You\'re shy about going alone.', balanced: 'Your lone hands are about right.', unknown: 'Not enough hands yet to judge your lone hands.' }[a.style];
+  const Y = Tutor.YARDSTICK;
+  const place = r.perHand <= Y.medium * 1.5 ? 'That is excellent.' : r.perHand < (Y.easy + Y.medium) / 2 ? 'That is solid play with room to improve.'
+    : r.perHand < Y.easy * 1.25 ? 'That is about like the Easy players.' : 'There are easy points to pick up here.';
+  const trend = r.trend === 'better' ? `<p>You're improving: from ${ten(r.before)} down to ${ten(r.after)} in your recent hands.</p>`
+    : r.trend === 'worse' ? `<p>You've slipped a little lately: from ${ten(r.before)} up to ${ten(r.after)}.</p>` : r.trend ? '<p>That has held steady lately.</p>' : '';
+  const habits = r.habits.slice(0, 3).map(h => `<div class="habit"><b>${h.title}</b>
+    <p>You did this ${times(h.times)} in ${h.chances} chances. It cost about ${h.cost.toFixed(1)} points.</p>
+    <p>${h.tip}</p>${h.example ? `<p class="eg">Latest: ${h.example}</p>` : ''}</div>`).join('');
+  return `<div class="modal tutor"><h2>Your tutor's report</h2>
+    <p class="sub">Based on your last ${r.hands} hands</p>
+    <h3>Your style: ${word} bidder</h3>
+    <p>${why} You called ${times(b.called)}. With the same cards, Expert would have called ${times(b.would)}. ${lone}</p>
+    <h3>Mistakes you repeat</h3>
+    ${habits || '<p>None so far. Nothing has come up often enough to call it a habit.</p>'}
+    ${r.strengths.length ? `<h3>What you do well</h3><div class="good">${r.strengths.slice(0, 3).map(s => `<p>${s.title}.</p>`).join('')}</div>` : ''}
+    <h3>Overall</h3>
+    <p>Your mistakes cost about ${ten(r.perHand)} points every 10 hands. ${place} The game's Easy player gives up about ${ten(Y.easy)}, and Medium about ${ten(Y.medium)}.</p>${trend}
+    ${r.hands < 50 ? '<p class="sub">This is an early look. It gets more reliable after about 50 hands.</p>' : ''}${close}</div>`;
+}
+
+const ui = {
+  stats() { if (holdEnd) return; statsOpen = true; renderOverlay(); },
+  statsClose() { statsOpen = false; statsClear = false; renderOverlay(); },
+  statsAsk() { statsClear = !statsClear; renderOverlay(); },
+  statsErase() { stats = {}; statsClear = false; saveStats(); renderOverlay(); },
+  tutor() {
+    if (!Tutor || holdEnd) return;
+    runTutor(true);
+    tutorOpen = true; tutorNew = false;
+    if (Tutor.ready(tutor)) { tutor.reported = tutor.total; saveTutor(); }
+    renderOverlay(); renderTutorRow();
+  },
+  tutorClose() { tutorOpen = false; tutorClear = false; renderOverlay(); },
+  tutorAsk() { tutorClear = !tutorClear; renderOverlay(); },
+  tutorErase() { tutor = Tutor.blank(); tutorNew = false; tutorClear = false; tutorSaid = ''; saveTutor(); renderOverlay(); renderTutorRow(); },
+  act(action) {
+    if (!game || !game.pendingHuman) return;
+    const t = game.pendingHuman.type;
+    watch(action);
+    humanAct(() => {
+      if (t === 'bid1') game.humanBid(action);
+      else if (t === 'alone') game.humanAlone(action);
+    });
+  },
+  name(suit) {
+    if (!game || !game.pendingHuman || game.pendingHuman.type !== 'bid2') return;
+    watch(suit);
+    humanAct(() => game.humanName(suit));
+  },
+  card(id) {
+    if (!game || !game.pendingHuman) return;
+    const t = game.pendingHuman.type;
+    if (t === 'play') {                /* ignore clicks on cards that can't be played */
+      const led = game.trickPlays.length ? E.effSuit(game.trickPlays[0].card, game.trump) : null;
+      if (!E.legalCards(game.hands[0], led, game.trump).some(c => E.cardId(c) === id)) return;
+    }
+    if (t === 'play' || t === 'discard') watch(id);
+    humanAct(() => {
+      if (t === 'discard') game.humanDiscard(id);
+      else if (t === 'play') game.humanPlay(id);
+    });
+  },
+  next() {
+    if (game && game.phase === 'handOver') humanAct(() => game.nextHand());
+  },
+  redeal() {
+    if (game && game.phase === 'throwin') humanAct(() => game.nextHand());
+  },
+  replay() {
+    if (!game || !isTerminal()) return;
+    replaying = true;
+    humanAct(() => game.replayHand());
+    replaying = false;
+  },
+  newGame() {
+    if (game) humanAct(() => game.newGame());
+  },
+  restart() {
+    if (!game || holdEnd) return;
+    askRestart = true;
+    renderOverlay();
+  },
+  restartNo() { askRestart = false; renderOverlay(); },
+  restartYes() { askRestart = false; humanAct(() => game.newGame()); },
+};
+
+/* ------------------------------ skill levels ------------------------------ */
+
+/* One level per computer player, by seat (seat 0 is you). A change takes
+   effect on that player's next decision and is remembered in this browser. */
+let skill = [2, 2, 2, 2];
+try {
+  const saved = JSON.parse(localStorage.getItem('euchre-skill'));
+  if (Array.isArray(saved) && saved.length === 4 && saved.every(v => E.LEVELS.some(l => l.id === v))) skill = saved;
+} catch (err) { /* storage unavailable: start at Medium */ }
+
+let helpOn = false;
+try { helpOn = localStorage.getItem('euchre-help') === '1'; } catch (err) { /* start with help off */ }
+
+function showSkill() {
+  for (const s of [1, 2, 3]) document.getElementById('sk' + s).value = skill[s];
+  const same = skill[1] === skill[2] && skill[2] === skill[3];
+  document.getElementById('skall').value = same ? skill[1] : '';
+}
+function applySkill() {
+  game.seatLevels = skill;
+  try { localStorage.setItem('euchre-skill', JSON.stringify(skill)); } catch (err) { /* not saved */ }
+  showSkill();
+}
+function setupSkill() {
+  const stick = document.getElementById('stickbox');
+  stick.checked = game.stickDealer;
+  stick.onchange = () => {
+    game.stickDealer = stick.checked;
+    try { localStorage.setItem('euchre-stick', stick.checked ? '1' : '0'); } catch (err) { /* not saved */ }
+  };
+  const pace = document.getElementById('speed');
+  try { const v = localStorage.getItem('euchre-speed'); if (['1.8', '1', '0.45'].includes(v)) speed = +v; } catch (err) { /* normal */ }
+  pace.value = String(speed);
+  pace.onchange = () => {
+    speed = +pace.value;
+    try { localStorage.setItem('euchre-speed', pace.value); } catch (err) { /* not saved */ }
+  };
+  const box = document.getElementById('helpbox');
+  box.checked = helpOn;
+  box.onchange = () => {
+    helpOn = box.checked;
+    try { localStorage.setItem('euchre-help', helpOn ? '1' : '0'); } catch (err) { /* not saved */ }
+    if (helpOn) tutorHand = null;
+    renderPrompt(); renderTutorRow();
+  };
+  const opts = E.LEVELS.map(l => `<option value="${l.id}">${l.name}</option>`).join('');
+  const all = document.getElementById('skall');
+  all.innerHTML = '<option value="" disabled hidden>Mixed</option>' + opts;
+  all.onchange = () => { skill = [2, +all.value, +all.value, +all.value]; applySkill(); };
+  for (const s of [1, 2, 3]) {
+    const el = document.getElementById('sk' + s);
+    el.innerHTML = opts;
+    el.onchange = () => { skill = skill.slice(); skill[s] = +el.value; applySkill(); };
+  }
+  applySkill();
+}
+
+/* ------------------------------ boot ------------------------------ */
+
+/* Disable the engine's synchronous AI cascade (runAI) so this page can
+   animate the game one decision at a time. runAI is a class method that
+   only loops over step(), so a throwaway probe game lets us stub it on
+   the prototype before the real game is created. */
+try {
+  const probe = E.createGame({ autoMode: true });
+  Object.getPrototypeOf(probe).runAI = function () { /* cascade disabled */ };
+} catch (err) { /* fall back to the synchronous cascade */ }
+
+/* Grow the whole table to fill a large screen (never shrink it). */
+function fit() {
+  const app = document.getElementById('app'), modal = document.getElementById('overlay');
+  const wide = window.innerWidth > 980;
+  const z = wide ? Math.max(1, Math.min(window.innerWidth / 1240, window.innerHeight / 735, 2.5)) : 1;
+  app.style.zoom = z;
+  modal.style.zoom = z;
+  modal.style.setProperty('--zoom', z);
+}
+window.addEventListener('resize', fit);
+fit();
+
+let stickOn = false;
+try { stickOn = localStorage.getItem('euchre-stick') === '1'; } catch (err) { /* off */ }
+game = E.createGame({ target: E.TARGET_SCORE, humanSeat: 0, onEvent, stickDealer: stickOn });
+setupSkill();
+loadGame();
+render();
+schedule(DELAYS.boot);
+</script>
+<script src="native.js"></script>
+</body>
+</html>

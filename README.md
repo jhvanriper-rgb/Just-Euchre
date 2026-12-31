@@ -40,6 +40,7 @@ The game follows the [Bicycle rules for Euchre](https://bicyclecards.com/rules/e
 - The jack of trump (right bower) is the highest card. The other jack of the same color (left bower) is second and counts as trump.
 - Round one: order up the turn-up or pass. If it is ordered up, the dealer must take it and discard one card face down.
 - Round two: name any other suit or pass. If everyone passes again, the deal moves left.
+- **Stick the dealer** (optional, off to start): the dealer can't pass in round two and must name trump. It takes effect on the next deal.
 - Only the player who made trump may go alone.
 - You must follow suit if you can.
 
@@ -56,6 +57,10 @@ The game follows the [Bicycle rules for Euchre](https://bicyclecards.com/rules/e
 - **Trump first:** your trump cards sort to the left side of your hand, right bower first, then left bower, then ace on down.
 - **Who made trump:** a badge with the trump suit marks that player for the rest of the hand. It reads **ORDERED** (round one) or **CALLED** (round two). Small screens show only the suit.
 - **Replay hand:** when a hand ends, or is thrown in, you can deal it again with the same cards and dealer. The score goes back to what it was before that hand. The computer players may not bid or play the same way again.
+
+- **Speed:** Slow, Normal or Fast.
+- **Saved game:** reload or close the tab and you pick up where you left off.
+- **Record:** games won and lost, euchres and lone hands, by skill level. Replayed hands aren't counted, and a game counts the first time it ends.
 
 ## Skill levels
 
